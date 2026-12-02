@@ -27,6 +27,10 @@ phone-config/
 !/tools/phone-config/
 *.snapshot.txt
 phone-config-*.txt
+phone_config/
+phoneconfig/
+snapshot*.txt
+install-check-*.txt
 .pending-install
 
 # Claude Code: per-machine settings and session worktrees

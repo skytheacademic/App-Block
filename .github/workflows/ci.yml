@@ -34,15 +34,29 @@ jobs:
       # what actually ran when the pin was reviewed. Dependabot (.github/dependabot.yml, monthly,
       # grouped) bumps the SHA and rewrites the comment; the old advice about checking majors by hand
       # is now its job — a green run never meant the pins were current, only that they resolved.
+      # fetch-depth 0: the leak scan below reads every commit the push brought, not just the tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
-      # First, before anything slow: fail if a phone config snapshot is in the tree (its marker in any
-      # file, or a path under phone-config/ / *.snapshot.txt). Snapshots hold the owner's real hours
-      # and private blocklist and belong in Dropbox only; this repo is public. The last line of
-      # defence after .gitignore, .githooks/ and the Claude hook — by the time this runs the push has
-      # happened, so a red run here means: rewrite the branch and delete the snapshot from history.
+      # First, before anything slow: fail if a phone config snapshot is in the tree OR in any commit
+      # this push brought (patches, messages, paths; `before..sha`, or against every other branch for
+      # a new one) or in an annotated tag. Snapshots hold the owner's real hours and private
+      # blocklist and belong in Dropbox only; this repo is public. The last line of defence after
+      # .gitignore, .githooks/ and the Claude hook — by the time this runs the push has happened, so a
+      # red run here means: rewrite the branch and delete the snapshot from history. The scanner
+      # prints paths and commit ids only, never the matched content (this log is public too).
       - name: Phone config leak scan
-        run: bash tools/phone-config/leak-scan.sh tree
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          bash tools/phone-config/leak-scan.sh tree
+          bash tools/phone-config/leak-scan.sh ci "$BEFORE" "$SHA"
+
+      # The install-guard and leak-guard shell tests (fake adb/aapt, throwaway git repos).
+      - name: Phone config tooling tests
+        run: bash tools/phone-config/tests/run-all.sh
 
       # JDK 17, matching compileOptions/jvmTarget and the README's stated requirement. Robolectric
       # pins its SDK per-test for JDK-17 compatibility (see app/build.gradle.kts), so this is the

@@ -1,5 +1,17 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/bootstrap-githooks.sh\"",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell",
@@ -15,8 +27,8 @@
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-phone-config-leak.sh\"",
             "shell": "bash",
-            "timeout": 60,
-            "statusMessage": "Checking git add/commit/push for phone config data"
+            "timeout": 120,
+            "statusMessage": "Checking git/gh/network commands for phone config data"
           }
         ]
       }

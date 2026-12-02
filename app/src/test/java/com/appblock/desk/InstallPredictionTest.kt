@@ -57,6 +57,30 @@ class InstallPredictionTest {
         val r = InstallPrediction.predict(snapshot(driftedV5(version = DurableSettings.RULES_VERSION)), seed, "0.15.0", 30L)
         assertEquals(0, r.changes)
         assertEquals("NO CHANGE", r.verdict)
+        assertTrue(r.identical)
+        assertTrue(r.report, "rules.identical=yes" in r.report)
+        assertTrue(r.report, "seed.mayAdd=0" in r.report)
+    }
+
+    @Test fun `an additive migration that adds a row is never identical`() {
+        val r = InstallPrediction.predict(snapshot(driftedV5()), seed, "0.15.0", 30L)
+        assertFalse(r.identical)
+        assertTrue(r.report, "rules.identical=no" in r.report)
+    }
+
+    @Test fun `unreadable stored rules are never identical`() {
+        val text = ConfigSnapshot.render(ConfigSnapshot.Build("0.14.0", 29L), null, emptyList(), rawUnreadable = true)
+        val r = InstallPrediction.predict(text, seed)
+        assertFalse(r.identical)
+        assertTrue(r.report, "rules.identical=no" in r.report)
+    }
+
+    @Test fun `same version but seed file additions pending - not a no-change`() {
+        val seedFile = SeedFile.parse("site new.example" + "\n")
+        val r = InstallPrediction.predict(snapshot(driftedV5(version = DurableSettings.RULES_VERSION)), seed, "0.15.0", 30L, seedFile)
+        assertTrue(r.identical)
+        assertEquals(1, r.seedMayAdd)
+        assertTrue(r.report, "seed.mayAdd=1" in r.report)
     }
 
     @Test fun `a full re-seed is reported with every loosening, before and after`() {

@@ -71,6 +71,9 @@ snap="$(printf '%s\n' "$raw" | awk -v m="$MARKER" '
   !on { i = index($0, m); if (i > 0) { on = 1; pad = i - 1 } }
   on  { print substr($0, pad + 1); if (substr($0, pad + 1) ~ /^blob=/) exit }
 ')"
+# Exactly one snapshot: one marker in the whole dump, one blob= line, and it is the last line.
+[ "$(printf '%s\n' "$raw" | grep -c -F "$MARKER")" -eq 1 ] || die 3 "marker missing or repeated: expected exactly one config snapshot in the dump"
+[ "$(printf '%s\n' "$snap" | grep -c '^blob=')" -eq 1 ] || die 3 "marker missing: snapshot has no blob line"
 first="$(printf '%s\n' "$snap" | head -n 1)"
 last="$(printf '%s\n' "$snap" | tail -n 1)"
 case "$first" in

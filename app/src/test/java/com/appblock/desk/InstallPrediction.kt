@@ -29,13 +29,21 @@ object InstallPrediction {
     /** What the release build seeds from — mirrors `ActiveRules.seed` for a non-FAST_CAPS build. */
     fun releaseSeed(): DurableSettings = DurableSettings.from(DefaultRules.rules, disabled = DefaultRules.seededOff)
 
-    /** [after] is what the phone should store once the updated app has loaded its rules; null if unknown. */
+    /**
+     * [after] is what the phone should store once the updated app has loaded its rules; null if unknown.
+     * [identical]: the stored rules were readable and every target row and the exception window come out
+     * exactly as they went in (only the stored version number may change). [seedMayAdd]: seed.txt apps +
+     * sites not on the phone, which a release install may add. The install hook treats an install as
+     * "no change" only when identical is true AND seedMayAdd is 0 - a positive result, never inferred.
+     */
     data class Result(
         val report: String,
         val changes: Int,
         val loosenings: Int,
         val verdict: String,
         val after: DurableSettings? = null,
+        val identical: Boolean = false,
+        val seedMayAdd: Int = 0,
     )
 
     fun predict(
@@ -105,14 +113,20 @@ object InstallPrediction {
             out.appendLine("seed.txt (release builds only; added once per install, never re-added): may add ${maybeApps.size} app(s), ${maybeSites.size} site(s) — tightenings")
         }
 
+        val identical = before != null && before.targets == after.targets &&
+            before.exceptionWindowMinutes == after.exceptionWindowMinutes
+        val seedMayAdd = maybeApps.size + maybeSites.size
         val verdict = when {
             before == null -> "REPLACED BY SEED — owner's yes required"
             loosen > 0 -> "LOOSENS — owner's yes required"
             tighten > 0 -> "TIGHTEN ONLY — still say what changes and wait for the owner's yes"
+            !identical -> "NEUTRAL ONLY — rows change without tightening or loosening; still say what and wait for the owner's yes"
             else -> "NO CHANGE"
         }
+        out.appendLine("rules.identical=${if (identical) "yes" else "no"}")
+        out.appendLine("seed.mayAdd=$seedMayAdd")
         out.appendLine("verdict=$verdict")
-        return Result(ascii(out.toString()), changes.size, loosen, ascii(verdict), after)
+        return Result(ascii(out.toString()), changes.size, loosen, ascii(verdict), after, identical, seedMayAdd)
     }
 
     /** Plain ASCII: the report is printed through Gradle and a Windows console, which mangle → and —. */

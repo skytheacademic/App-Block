@@ -330,6 +330,36 @@ tasks.register("predictInstall") {
     }
 }
 
+/**
+ * Loud bootstrap for the phone-config leak hooks: a fresh clone runs no git hooks until
+ * `git config core.hooksPath .githooks` is set, so every build checks it first and fails until it is.
+ * (The SessionStart Claude hook .claude/hooks/bootstrap-githooks.sh sets it automatically.)
+ * Skipped on CI (CI=true; the CI job runs the scanner itself) and outside a git checkout.
+ */
+val checkGitHooks by tasks.registering {
+    group = "verification"
+    description = "Fails the build unless git core.hooksPath is .githooks (phone-config leak hooks)."
+    val onCi = providers.environmentVariable("CI").orNull == "true"
+    val inGit = rootProject.file(".git").exists()
+    val hooksPath = providers.exec {
+        workingDir = rootDir
+        commandLine("git", "config", "--get", "core.hooksPath")
+        isIgnoreExitValue = true
+    }.standardOutput.asText
+    doLast {
+        if (onCi || !inGit) return@doLast
+        val value = runCatching { hooksPath.get().trim() }.getOrElse { "<git failed: ${it.message}>" }
+        if (value != ".githooks") {
+            throw GradleException(
+                "\n\n*** App-Block: git hooks are OFF in this clone (core.hooksPath='$value'). ***\n" +
+                    "The phone-config leak hooks (.githooks/) must run before anything is committed or pushed.\n" +
+                    "Fix once per clone:   git config core.hooksPath .githooks\n",
+            )
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkGitHooks) }
+
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.0")
