@@ -37,6 +37,7 @@ import com.appblock.data.SignalWitnessStore
 import com.appblock.engine.Access
 import com.appblock.engine.AddressWatch
 import com.appblock.engine.AppTargets
+import com.appblock.engine.SecureFolderGate
 import com.appblock.engine.AutoExit
 import com.appblock.engine.BlockFacts
 import com.appblock.engine.BlockReason
@@ -244,6 +245,9 @@ class AppBlockerAccessibilityService : AccessibilityService() {
     /** Last line emitted by [diagnoseReelsTab] — once per distinct state, like [lastWallDiagLine]. */
     private var lastTabDiagLine: String? = null
 
+    /** Recognises the Secure Folder unlock screen from its event class — see [SecureFolderGate]. */
+    private val secureFolderGate = SecureFolderGate()
+
     /** Which packages own application windows and which are system chrome — see [WindowKindMemo]. */
     private val windowKinds = WindowKindMemo()
     /** Where [windowKinds] is saved, so a reboot does not bring the volume-press flicker back. Null
@@ -433,7 +437,14 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         val windowEvent = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         if (!windowEvent && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) noteForegroundPackage(event)
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // First, and unfiltered: the gate's class name exists only on this event, and the prompt
+            // that follows is a system window the foreground filter below would drop.
+            event.packageName?.toString()?.let { pkg ->
+                secureFolderGate.onWindowState(pkg, event.className?.toString(), SystemClock.elapsedRealtime())
+            }
+            noteForegroundPackage(event)
+        }
         if (selfDefense(event)) return
         if (windowEvent) {
             requestPump()
@@ -1196,6 +1207,10 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         // browser window gets an omnibox read, but a second one in the other split-screen pane is still
         // present and its watch must survive the pass. Accumulated ACROSS displays — see AddressWatch.retain.
         val browsers = browserPackages()
+        // Windows that are Secure Folder's door (the unlock screen while the gate is armed) or a
+        // browser that can only live inside the folder. They answer to Target.SECURE_FOLDER below.
+        val folderPackages = LinkedHashSet<String>(2)
+        val nowElapsed = SystemClock.elapsedRealtime()
         for (window in windowList) {
             // Isolate each window. A live tree churns under the walk (a playing reel especially), so
             // reading it can throw on a recycled / not-sealed node. One bad window must never collapse
@@ -1216,6 +1231,9 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                     return@runCatching
                 }
                 onScreenPackages.add(pkg)
+                if (secureFolderGate.isDoor(pkg, nowElapsed) || SecureFolderGate.isContainerBrowser(pkg, browsers)) {
+                    folderPackages.add(pkg)
+                }
                 if (pkg == InstagramSurface.PACKAGE) instagramRoots.add(root)
                 if (BrowserTargets.isAllowlisted(pkg)) visibleBrowsers.add(pkg)
                 if (webBlock == null &&
@@ -1262,16 +1280,22 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         // produce a target on this same pass.
         val active = activeTargets()
         val topmost = onScreenPackages.toList()
-        val targets = AppTargets.foregroundTargets(topmost, active, surfaceTarget)
+        // Secure Folder's door and container-only browsers carry no package mapping of their own
+        // (Settings and the fingerprint prompt are not Secure Folder outside the gate), so they join
+        // here, only while the rule is active. Schedule-only, so its place in the list never decides
+        // which budget accrues.
+        val folderTarget = folderPackages.isNotEmpty() && Target.SECURE_FOLDER in active
+        val packageTargets = AppTargets.foregroundTargets(topmost, active, surfaceTarget)
+        val targets =
+            if (folderTarget && Target.SECURE_FOLDER !in packageTargets) packageTargets + Target.SECURE_FOLDER
+            else packageTargets
         // Instagram is added explicitly when only the *surface* matched: a reels/Explore block can exist
         // with no package target at all (it did before RULES_VERSION 5 made Instagram one), and without
-        // this the hold for a reel would be justified by nothing and drop on the first event.
-        val budgeted =
-            if (surfaceTarget != null) {
-                AppTargets.budgetedPackages(topmost, active) + InstagramSurface.PACKAGE
-            } else {
-                AppTargets.budgetedPackages(topmost, active)
-            }
+        // this the hold for a reel would be justified by nothing and drop on the first event. The folder's
+        // door packages likewise, or the hold over the unlock screen would be justified by nothing.
+        val budgeted = AppTargets.budgetedPackages(topmost, active) +
+            (if (surfaceTarget != null) setOf(InstagramSurface.PACKAGE) else emptySet()) +
+            (if (folderTarget) folderPackages else emptySet())
         omnibox?.let { lastOmniboxRead[displayId] = it }
         return DisplayScan(
             Foreground(
@@ -2425,6 +2449,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         Target.INSTAGRAM_APP -> "Instagram"
         Target.INSTAGRAM_REELS_EXPLORE -> "Instagram Reels & Explore"
         Target.X -> "X"
+        Target.SECURE_FOLDER -> "Secure Folder"
         else -> target.userPackage?.let { InstalledApps.labelFor(this, it) } ?: target.key
     }
 

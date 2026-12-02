@@ -70,12 +70,10 @@ class PrefsRuleStore(
             return withSeedApps(seed.also { save(it) }, all = true)
         }
         if (stored.version != seed.version) {
-            // Authorized re-seed from source — for the built-ins. A `pkg:` target can never be in
-            // the seed (it was added from the picker on the phone), so the seed has nothing to say
-            // about it and replacing the whole blob just deleted it: two config reconstructions
-            // before this carried them across. They come through with their settings intact.
-            val picked = stored.targets.filterKeys { it.userPackage != null && it !in seed.targets }
-            return withSeedApps(seed.copy(targets = seed.targets + picked).also { save(it) })
+            // Authorized desk change. Either additive (new built-ins appended, everything stored kept)
+            // or a re-seed of the built-ins that still carries picker-added `pkg:` targets across —
+            // see DurableSettings.migrate, where both paths live and are tested.
+            return withSeedApps(DurableSettings.migrate(stored, seed).also { save(it) })
         }
         return withSeedApps(stored)
     }

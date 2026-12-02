@@ -33,6 +33,7 @@ fun labelFor(target: Target): String = when (target) {
     Target.INSTAGRAM_APP -> "Instagram (whole app)"
     Target.INSTAGRAM_REELS_EXPLORE -> "Instagram Reels & Explore"
     Target.X -> "X (Twitter)"
+    Target.SECURE_FOLDER -> "Secure Folder"
     else -> {
         val context = LocalContext.current
         remember(target) { target.userPackage?.let { InstalledApps.labelFor(context, it) } ?: target.key }
@@ -53,6 +54,7 @@ fun shortLabelFor(target: Target): String = when (target) {
     Target.INSTAGRAM_APP -> "Instagram hours"
     Target.INSTAGRAM_REELS_EXPLORE -> "Instagram"
     Target.X -> "X"
+    Target.SECURE_FOLDER -> "Secure Folder"
     else -> labelFor(target)
 }
 
@@ -72,6 +74,7 @@ private fun builtInIcon(target: Target): Int = when (target) {
     Target.INSTAGRAM_APP -> R.drawable.ic_ph_clock
     Target.INSTAGRAM_REELS_EXPLORE -> R.drawable.ic_ph_film_strip
     Target.X -> R.drawable.ic_ph_chat_circle
+    Target.SECURE_FOLDER -> R.drawable.ic_ph_lock_simple
     else -> R.drawable.ic_ph_squares_four
 }
 
@@ -96,5 +99,6 @@ private const val ICON_PX = 128
 fun scopeNoteRes(target: Target): Int? = when (target) {
     Target.INSTAGRAM_APP -> R.string.scope_note_instagram_app
     Target.INSTAGRAM_REELS_EXPLORE -> R.string.scope_note_instagram
+    Target.SECURE_FOLDER -> R.string.scope_note_secure_folder
     else -> null
 }

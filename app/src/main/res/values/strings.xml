@@ -124,6 +124,7 @@
       readable if each says exactly what it covers.
     -->
     <string name="scope_note_instagram_app">Closing hours for all of Instagram — DMs and Stories included. No daily limit.</string>
+    <string name="scope_note_secure_folder">Closing hours for Secure Folder: blocks unlocking it, its home screen, and browsers installed only inside it. No daily limit.</string>
     <string name="tamper_banner_title">The clock was changed by hand</string>
     <!-- Recovery needs BOTH One UI toggles — date &amp; time *and* time zone (see
          BudgetCoordinator.trustedClock). Naming only the first sends you to Settings to do something

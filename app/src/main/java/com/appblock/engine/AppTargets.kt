@@ -46,6 +46,12 @@ object AppTargets {
         // is a tightening that costs nothing. If it ever becomes a real DM client, it needs its own
         // surface rule rather than this line.
         "com.instagram.lite" to Target.INSTAGRAM_REELS_EXPLORE,
+        // Secure Folder's own package: the icon's trampoline in user 0, and — the reason it is here —
+        // the folder's home screen and its settings (hide, uninstall) once the folder is open. Same
+        // package name inside user 150, and accessibility reports the container's windows like any
+        // other (verified 2026-11-03), so a fingerprint fast enough to beat the door still lands on a
+        // blocked screen. The door itself is SecureFolderGate; this is the room behind it.
+        "com.samsung.knox.securefolder" to Target.SECURE_FOLDER,
     )
 
     /** Targets enforced by in-app surface detection rather than a whole-package match. */
