@@ -1,0 +1,39 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-apk-install.sh\"",
+            "shell": "bash",
+            "timeout": 300,
+            "statusMessage": "Checking for APK installs (reads the phone's rules first)"
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-phone-config-leak.sh\"",
+            "shell": "bash",
+            "timeout": 60,
+            "statusMessage": "Checking git add/commit/push for phone config data"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/post-install-check.sh\"",
+            "shell": "bash",
+            "timeout": 90,
+            "statusMessage": "Re-reading the phone's rules after install"
+          }
+        ]
+      }
+    ]
+  }
+}

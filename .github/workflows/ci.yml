@@ -36,6 +36,14 @@ jobs:
       # is now its job — a green run never meant the pins were current, only that they resolved.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # First, before anything slow: fail if a phone config snapshot is in the tree (its marker in any
+      # file, or a path under phone-config/ / *.snapshot.txt). Snapshots hold the owner's real hours
+      # and private blocklist and belong in Dropbox only; this repo is public. The last line of
+      # defence after .gitignore, .githooks/ and the Claude hook — by the time this runs the push has
+      # happened, so a red run here means: rewrite the branch and delete the snapshot from history.
+      - name: Phone config leak scan
+        run: bash tools/phone-config/leak-scan.sh tree
+
       # JDK 17, matching compileOptions/jvmTarget and the README's stated requirement. Robolectric
       # pins its SDK per-test for JDK-17 compatibility (see app/build.gradle.kts), so this is the
       # version the test suite is actually written against.

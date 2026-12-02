@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Refuses a commit whose index holds a phone config snapshot (marker or phone-config/ path).
+# Enabled per clone with:  git config core.hooksPath .githooks   (see README → "Phone config guards")
+# `--no-verify` skips this; the Claude hook (.claude/hooks/guard-phone-config-leak.sh) and CI do not.
+exec bash "$(git rev-parse --show-toplevel)/tools/phone-config/leak-scan.sh" staged

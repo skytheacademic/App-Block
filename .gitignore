@@ -19,3 +19,16 @@ keystore.properties
 
 # Private build-time seed (engine/SeedFile.kt) - personal blocklist, never committed (CONSTRAINTS §2)
 seed.txt
+
+# Phone config snapshots (tools/phone-config/snapshot.sh) - the owner's real hours and private
+# blocklist. They live in the Dropbox project folder only; this repo is public. Also enforced by
+# .githooks/ (pre-commit, pre-push), the CI leak scan and .claude/hooks/guard-phone-config-leak.sh.
+phone-config/
+!/tools/phone-config/
+*.snapshot.txt
+phone-config-*.txt
+.pending-install
+
+# Claude Code: per-machine settings and session worktrees
+.claude/settings.local.json
+.claude/worktrees/

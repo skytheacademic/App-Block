@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Refuses a push whose commits (any of them, full patches) carry a phone config snapshot.
+# git passes "<local ref> <local sha> <remote ref> <remote sha>" lines on stdin; $1 is the remote name.
+# Enabled per clone with:  git config core.hooksPath .githooks   (see README → "Phone config guards")
+exec bash "$(git rev-parse --show-toplevel)/tools/phone-config/leak-scan.sh" push "${1:-origin}"

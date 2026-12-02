@@ -132,10 +132,18 @@ class PrefsRuleStore(
         }
     }
 
-    private companion object {
-        const val PREFS = "appblock_rules"
-        const val KEY_RULES = "durable_settings"
-        const val KEY_CORRUPT = "durable_settings_unreadable"
-        const val KEY_SEEDED_APPS = "seed_apps_applied"
+    companion object {
+        /**
+         * The stored config blob exactly as persisted — no seeding, no migration, no seed apps, **no
+         * write**. For the read-only config dump ([com.appblock.engine.ConfigSnapshot]), which must
+         * report what the phone holds without changing it the way [load] can.
+         */
+        fun peekStoredBlob(context: Context): String? =
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RULES, null)
+
+        private const val PREFS = "appblock_rules"
+        private const val KEY_RULES = "durable_settings"
+        private const val KEY_CORRUPT = "durable_settings_unreadable"
+        private const val KEY_SEEDED_APPS = "seed_apps_applied"
     }
 }
