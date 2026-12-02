@@ -39,6 +39,20 @@ Still the software-friction tier: safe mode, a factory reset and adb from a comp
 4. Optional, needs the cable once: `adb shell pm grant com.appblock android.permission.WRITE_SECURE_SETTINGS`. Requesting the accessibility button (the thing that stops any shortcut switching detection off) makes Android point the floating accessibility button at App-Block, unasked, and rewrite that setting at every restart — so clearing it by hand lasts until the next reboot. With this grant the app removes itself from `accessibility_button_targets` on every boot instead. Without it nothing else changes and the Lock tab carries the command. The grant survives reboots and in-place updates; a fresh install needs it again.
 5. Create the lock key only once the rules are right: it is one-shot, and there is no in-app re-key.
 
+## Phone config check (read the phone, never assume it)
+The rules on the phone are edited on-device and drift from the source defaults, so the desk reads them instead of guessing. Details: [`tools/phone-config/README.md`](tools/phone-config/README.md).
+- Read: `bash tools/phone-config/snapshot.sh` → the stored rules (read-only `dumpsys`, 0.15.0+), logged to the private Dropbox project folder — **never into a git work tree**.
+- Predict an install: `./gradlew :app:predictInstall -Psnapshot=<snapshot file>` → every rule change the current source would make on first launch, before → after, tighten vs loosen.
+- Install guard: `.claude/hooks/` runs both before any `adb install` / `gradlew install*`. Nothing changes (no drift, prediction identical, every step succeeded) → no prompt from the hook; any change, or anything it could not check → a permission prompt with the before → after. After the install it re-reads the phone and says whether it matches the prediction.
+
+### Phone config guards (this repo is public)
+A snapshot carries the owner's real hours and private blocklist; none may reach GitHub. Layers, one scanner ([`tools/phone-config/leak-scan.sh`](tools/phone-config/leak-scan.sh)) — **best effort**: it recognises the marker, snapshot-shaped lines, phone-config paths, UTF-16/gzip/zip copies, commit and tag messages; it cannot recognise re-encoded data.
+1. `.gitignore`: `phone-config/`, `*.snapshot.txt`, `phone-config-*.txt`.
+2. Git hooks (`pre-commit`, `commit-msg`, `pre-push`). Enable once per clone: `git config core.hooksPath .githooks` — every Gradle build fails until you do, and the Claude SessionStart hook sets it automatically.
+3. CI: the first step of [`ci.yml`](.github/workflows/ci.yml) scans the tree and every commit the push brought (`before..sha`, full patches and messages) and the tags.
+4. Claude hook `.claude/hooks/guard-phone-config-leak.sh`: deny-by-default — no git/gh/curl command runs while any local App-Block repo holds an unpushed leak (local cleanup excepted); `--no-verify` and hooksPath overrides are always denied.
+5. **Server side (owner, one-time, recommended — the only layer a hook-less clone cannot skip):** GitHub → repo **Settings → Advanced Security** (or "Code security") → enable **Secret Protection** (secret scanning) and **Push protection** → **Custom patterns → New pattern**: name `App-Block phone config snapshot`, secret format `(?i)APPBLOCK[-_ ]?PHONE[-_ ]?CONFIG[-_ ]?SNAPSHOT`, test it, **Publish**, then tick **Enable push protection** for that pattern. Optionally a second pattern for the blob line: `blob=durable[0-9]+\|[0-9]+\|[0-9]+\|`. Availability of custom patterns on a personal public repo depends on the GitHub plan; if the page does not offer them, layers 1–4 are all there is.
+
 ## Layout
 - `app/src/main/java/com/appblock/`
   - `MainActivity.kt` — reads the special grants on every resume and hands them to the UI

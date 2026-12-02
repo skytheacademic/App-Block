@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Refuses a commit whose MESSAGE carries phone config data (marker or snapshot-shaped lines).
+# Enabled per clone with:  git config core.hooksPath .githooks  (the build fails until it is; see README)
+exec bash "$(git rev-parse --show-toplevel)/tools/phone-config/leak-scan.sh" msgfile "$1"

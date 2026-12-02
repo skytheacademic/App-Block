@@ -47,6 +47,12 @@ android {
         // predictive-back default costs nothing, no foreground services, and no runtime
         // registerReceiver calls.
         targetSdk = 36
+        // 30 / 0.15.0: the read-only config dump (engine/ConfigSnapshot.kt). `adb shell dumpsys activity
+        // service com.appblock/.service.AppBlockerAccessibilityService config` prints the stored rules so
+        // the desk reads the phone instead of assuming it (owner's rule 2026-12-01). Changes no rule.
+        //
+        // 29 / 0.14.0: Secure Folder closing hours, additive RULES_VERSION 6.
+        //
         // 28 / 0.13.0: the Reels tab is covered while the Reels + Explore pool is closed
         // (engine/ReelsTabCover.kt): a tile over the tab, taps stop there, the other tabs untouched.
         // Owner asked 2026-11-13. Not a block; the full Reels block stays behind it.
@@ -175,8 +181,8 @@ android {
         // channel. 3 / 0.3.0: audit Batch B. 2 / 0.2.0: Batch A. Bumped per batch so App info on the
         // phone says which build is installed; installs go in ascending order because a release build
         // can't be downgraded.
-        versionCode = 29
-        versionName = "0.14.0"
+        versionCode = 30
+        versionName = "0.15.0"
 
         // Real caps everywhere by default; only the debugFast variant flips this on.
         buildConfigField("boolean", "FAST_CAPS", "false")
@@ -276,6 +282,83 @@ tasks.withType<Test>().configureEach {
         }
     }
 }
+
+/**
+ * Desk-only: predict what installing this source (release, package com.appblock) does to the rules a
+ * phone snapshot says are stored. See tools/phone-config/README.md.
+ *
+ *     ./gradlew :app:predictInstall -Psnapshot="<Dropbox>/phone-config/latest.txt"
+ *
+ * Runs `com.appblock.desk.PredictInstallRunner` inside testDebugUnitTest (the engine is pure JVM, and
+ * that variant is already compiled by every `test` run), then prints the report and deletes it. The
+ * report is written to the system temp dir, never into the repo: it holds the phone's real hours and
+ * blocklist, and this repo is public.
+ */
+val predictSnapshot: String? = providers.gradleProperty("snapshot").orNull
+val predictOut: File = File(
+    providers.gradleProperty("predictOut").orNull
+        ?: File(System.getProperty("java.io.tmpdir"), "appblock-predict-install.txt").path,
+)
+if (predictSnapshot != null) {
+    tasks.withType<Test>().configureEach {
+        if (name == "testDebugUnitTest") {
+            filter { includeTestsMatching("com.appblock.desk.PredictInstallRunner") }
+            systemProperty("appblock.snapshot", File(predictSnapshot).absolutePath)
+            systemProperty("appblock.predictOut", predictOut.absolutePath)
+            systemProperty("appblock.seedFile", rootProject.file("seed.txt").absolutePath)
+            systemProperty("appblock.versionName", android.defaultConfig.versionName ?: "?")
+            systemProperty("appblock.versionCode", (android.defaultConfig.versionCode ?: 0).toString())
+            // Always run, never from the build cache: the snapshot file's *contents* are not an input.
+            outputs.upToDateWhen { false }
+            outputs.cacheIf { false }
+            val stale = predictOut
+            doFirst { stale.delete() }
+        }
+    }
+}
+tasks.register("predictInstall") {
+    group = "verification"
+    description = "Predict the rule changes installing this build makes, from -Psnapshot=<phone snapshot>."
+    dependsOn("testDebugUnitTest")
+    val report = predictOut
+    val given = predictSnapshot
+    doLast {
+        if (given == null) throw GradleException("predictInstall needs -Psnapshot=<path to a phone config snapshot>")
+        if (!report.exists()) throw GradleException("no prediction written (was PredictInstallRunner skipped?)")
+        println(report.readText())
+        report.delete()
+    }
+}
+
+/**
+ * Loud bootstrap for the phone-config leak hooks: a fresh clone runs no git hooks until
+ * `git config core.hooksPath .githooks` is set, so every build checks it first and fails until it is.
+ * (The SessionStart Claude hook .claude/hooks/bootstrap-githooks.sh sets it automatically.)
+ * Skipped on CI (CI=true; the CI job runs the scanner itself) and outside a git checkout.
+ */
+val checkGitHooks by tasks.registering {
+    group = "verification"
+    description = "Fails the build unless git core.hooksPath is .githooks (phone-config leak hooks)."
+    val onCi = providers.environmentVariable("CI").orNull == "true"
+    val inGit = rootProject.file(".git").exists()
+    val hooksPath = providers.exec {
+        workingDir = rootDir
+        commandLine("git", "config", "--get", "core.hooksPath")
+        isIgnoreExitValue = true
+    }.standardOutput.asText
+    doLast {
+        if (onCi || !inGit) return@doLast
+        val value = runCatching { hooksPath.get().trim() }.getOrElse { "<git failed: ${it.message}>" }
+        if (value != ".githooks") {
+            throw GradleException(
+                "\n\n*** App-Block: git hooks are OFF in this clone (core.hooksPath='$value'). ***\n" +
+                    "The phone-config leak hooks (.githooks/) must run before anything is committed or pushed.\n" +
+                    "Fix once per clone:   git config core.hooksPath .githooks\n",
+            )
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkGitHooks) }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")

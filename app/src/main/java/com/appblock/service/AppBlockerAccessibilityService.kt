@@ -33,6 +33,7 @@ import com.appblock.data.InstalledApps
 import com.appblock.data.OmniboxWitnessStore
 import com.appblock.data.WindowKindStore
 import com.appblock.data.PrefsEngineStore
+import com.appblock.data.PrefsRuleStore
 import com.appblock.data.SignalWitnessStore
 import com.appblock.engine.Access
 import com.appblock.engine.AddressWatch
@@ -50,6 +51,8 @@ import com.appblock.engine.DisplayCoverage
 import com.appblock.engine.DisplayHolds
 import com.appblock.engine.DisplayOverlays
 import com.appblock.engine.DomainMatcher
+import com.appblock.engine.ConfigSnapshot
+import com.appblock.engine.EngineCodec
 import com.appblock.engine.ExploreWall
 import com.appblock.engine.InstagramSurface
 import com.appblock.engine.OverlayRepairWatch
@@ -323,6 +326,47 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         if (pumpPending) return
         pumpPending = true
         handler.post(pumpRunnable)
+    }
+
+    /**
+     * The read-only config dump the desk reads to learn the phone's real rules
+     * (`tools/phone-config/snapshot.sh`; [ConfigSnapshot] for what is in it and what is left out):
+     *
+     *     adb shell dumpsys activity service com.appblock/.service.AppBlockerAccessibilityService config
+     *
+     * **Why `dumpsys activity service` and not `dumpsys accessibility`.** This route is
+     * [android.app.Service.dump]'s documented one: ActivityManager asks the app's own process to run
+     * it (`IApplicationThread.dumpService`), so it works on the **non-debuggable release build** —
+     * the caller needs only the DUMP permission, which `adb shell` holds. `run-as` is refused on that
+     * build, and `dumpsys accessibility` prints the framework's view of the connection without ever
+     * calling into the service, so neither can read the app-private prefs.
+     *
+     * **Why only with the `config` argument.** With no arguments this prints one hint line. A bug
+     * report runs `dumpsys activity service` over every app service with no arguments, and the
+     * snapshot carries the private blocklist; it should never ride along in one.
+     *
+     * Read-only by construction: the stored blob is peeked ([PrefsRuleStore.peekStoredBlob]) rather
+     * than [ActiveRules.ruleStore]`.load()`, which can seed, migrate and write, and
+     * [BlocklistStore.domains] only reads. No argument changes anything.
+     */
+    override fun dump(fd: java.io.FileDescriptor?, writer: java.io.PrintWriter?, args: Array<out String>?) {
+        val out = writer ?: return
+        if (args?.contains("config") != true) {
+            out.println("App-Block: add the argument `config` for the read-only rules snapshot.")
+            return
+        }
+        val text = runCatching {
+            val raw = PrefsRuleStore.peekStoredBlob(this)
+            val settings = raw?.let { EngineCodec.decodeDurable(it) }
+            ConfigSnapshot.render(
+                build = ConfigSnapshot.Build(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong()),
+                settings = settings,
+                domains = BlocklistStore(this).domains(),
+                rawUnreadable = raw != null && settings == null,
+            )
+        }.getOrElse { "App-Block: config snapshot failed: ${it.javaClass.simpleName}" }
+        out.print(text)
+        out.flush()
     }
 
     override fun onServiceConnected() {
