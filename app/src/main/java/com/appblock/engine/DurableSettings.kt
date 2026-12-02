@@ -87,8 +87,44 @@ data class DurableSettings(
          * defaults, so nothing hand-made is lost. Two fixes ride along, both of which would have made
          * the re-seed itself *loosen* things: [from] was dropping `rule.schedule`, and a package match
          * used to shadow the surface target instead of composing with it.)
+         * (v6: 2026-12-01 — [Target.SECURE_FOLDER] added, schedule-only, closed 06:00–16:00 Mon–Fri.
+         * **Additive** ([ADDITIVE_VERSIONS]): the phone's stored config had moved off the v5 defaults
+         * — Reels & Explore carries an 18:00–20:00 window the source never had — so a full re-seed
+         * would have deleted that window, a loosening nobody gated. This bump only adds the new row.)
          */
-        const val RULES_VERSION: Int = 5
+        const val RULES_VERSION: Int = 6
+
+        /**
+         * Versions whose bump only **adds** built-ins. Crossing only these keeps every stored row as
+         * the phone has it and appends whichever seed targets are missing — a pure tightening. Any
+         * other version in the path means a full re-seed, the original desk path.
+         */
+        val ADDITIVE_VERSIONS: Set<Int> = setOf(6)
+
+        /**
+         * What a stored config becomes when its version differs from the build's [seed].
+         *
+         * - **Additive path** (every version from `stored + 1` to `seed` is in [ADDITIVE_VERSIONS]):
+         *   stored rows untouched, missing seed targets appended after the stored built-ins and before
+         *   picker-added apps, so the Apps tab keeps built-ins first.
+         * - **Re-seed path** (anything else, including a *downgrade*): the seed's built-ins win and
+         *   picker-added (`pkg:`) targets carry across with their settings intact.
+         */
+        fun migrate(stored: DurableSettings, seed: DurableSettings): DurableSettings {
+            val additive = stored.version < seed.version &&
+                ((stored.version + 1)..seed.version).all { it in ADDITIVE_VERSIONS }
+            if (additive) {
+                val (builtIns, picked) = stored.targets.entries.partition { it.key.userPackage == null }
+                val added = seed.targets.filterKeys { it !in stored.targets }
+                val targets = LinkedHashMap<Target, TargetSettings>()
+                builtIns.forEach { targets[it.key] = it.value }
+                targets.putAll(added)
+                picked.forEach { targets[it.key] = it.value }
+                return stored.copy(version = seed.version, targets = targets)
+            }
+            val picked = stored.targets.filterKeys { it.userPackage != null && it !in seed.targets }
+            return seed.copy(targets = seed.targets + picked)
+        }
 
         /** Default temporary-exception window (minutes) — a durable pre-set, editable behind the gate. */
         const val DEFAULT_EXCEPTION_WINDOW_MINUTES: Int = 60

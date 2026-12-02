@@ -40,8 +40,18 @@ data class Target(val key: String) {
         val INSTAGRAM_APP = Target("ig_app")
         val X = Target("x")
 
+        /**
+         * Knox Secure Folder, closing hours only (user's call 2026-12-01: shut 06:00–16:00 Mon–Fri).
+         *
+         * The folder is a private profile (user 150) whose packages the phone cannot list, so this is
+         * not a package rule over its contents. It closes the **door**: the profile-unlock screen
+         * ([SecureFolderGate]), the folder's own home (`com.samsung.knox.securefolder`, mapped in
+         * [AppTargets.packages]), and any browser installed only inside it.
+         */
+        val SECURE_FOLDER = Target("secure_folder")
+
         /** The curated targets, in the order the UI lists them. */
-        val BUILT_INS: List<Target> = listOf(TIKTOK, INSTAGRAM_APP, INSTAGRAM_REELS_EXPLORE, X)
+        val BUILT_INS: List<Target> = listOf(TIKTOK, INSTAGRAM_APP, INSTAGRAM_REELS_EXPLORE, X, SECURE_FOLDER)
 
         /** A whole-app target for a user-picked package. */
         fun forPackage(packageName: String): Target = Target(USER_PREFIX + packageName)
