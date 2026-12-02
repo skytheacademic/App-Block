@@ -55,11 +55,73 @@ add_reason() { reasons="${reasons}${reasons:+; }$1"; }
 GITW='(^|[^a-z0-9_.-])git(\.exe)?([^a-z0-9_-]|$)'
 GITCMD='(^|[^a-z0-9_.-])git(\.exe)?([[:space:]][^;&|]*)?[[:space:]]'   # git ... <then a subcommand>
 
+# hookspath_ok <normalized cmd>: 0 when every mention of core.hooksPath is harmless, i.e. each
+# command segment that names it is one of:
+#   - a read: git config [--local|--global|--show-origin|...] (--get|--get-all|--get-regexp|get) core.hooksPath [re]
+#             git config core.hooksPath   (no value)
+#   - the one allowed write: git config [--local] [set] core.hooksPath .githooks
+#   - a text search (grep/rg/findstr/select-string) with no redirection.
+# Everything else that names it is an override: any other value, --unset/--unset-all/--replace-all/--add,
+# unset/rename-section/remove-section, --file/--blob/--global/--system on a write, -c core.hooksPath=...,
+# or an echo/sed/tee writing it into a config file.
+hookspath_ok() {
+  printf '%s' "$1" | tr ';&|()' '\n\n\n\n\n' | awk '
+    function bad() { fail = 1 }
+    !/hookspath/ { next }
+    {
+      k = split($0, t, /[[:space:]]+/); w = 0; for (i = 1; i <= k; i++) if (t[i] != "") u[++w] = t[i]
+      g = 0; for (i = 1; i <= w; i++) if (u[i] ~ /(^|\/)git(\.exe)?$/) { g = i; break }
+      if (!g) {   # no git here: only a plain text search may name it
+        if (u[1] !~ /^(grep|egrep|fgrep|rg|findstr|select-string|sls)$/ || $0 ~ />/) bad()
+        next
+      }
+      for (i = 1; i < g; i++) if (u[i] ~ /hookspath/) bad()
+      # global options up to the subcommand. Case is lowered, so -C <dir> and -c <key=val> both read
+      # as -c: a word naming hookspath there is an override; otherwise it is a directory, which may
+      # have been split at spaces (quotes are gone), so skip words until "config" or an option.
+      for (i = g + 1; i <= w; i++) {
+        if (u[i] ~ /hookspath/) { bad(); break }
+        if (u[i] == "-c") {
+          i++; if (u[i] ~ /hookspath/) { bad(); break }
+          while (i + 1 <= w && u[i + 1] != "config" && u[i + 1] !~ /^-/) i++
+          continue
+        }
+        if (u[i] ~ /^-/) continue
+        break
+      }
+      if (fail || i > w) next
+      if (u[i] != "config") { bad(); next }
+      mode = ""; scope = 0; wflag = 0; np = 0; delete p
+      for (i++; i <= w; i++) {
+        a = u[i]
+        if (a ~ /^--(get|get-all|get-regexp|get-urlmatch)$/) { mode = "read"; continue }
+        if (a == "--list" || a == "-l") { mode = "read"; continue }
+        if (a ~ /^--(unset|unset-all|replace-all|add|edit|rename-section|remove-section)$/ || a == "-e") { wflag = 1; continue }
+        if (a ~ /^--(file|blob|type|default|comment)$/ || a == "-f") { scope = 1; i++; if (u[i] ~ /hookspath/) bad(); continue }
+        if (a ~ /^--(global|system|worktree|file=|blob=)/) { scope = 1; continue }
+        if (a ~ /^-/) { if (a ~ /hookspath/) bad(); continue }   # --local, --show-origin, --show-scope, -z, --type=...
+        p[++np] = a
+      }
+      # new-style subcommands (git 2.46+)
+      if (np && p[1] ~ /^(get|list)$/) { mode = "read"; for (j = 1; j < np; j++) p[j] = p[j + 1]; np-- }
+      else if (np && p[1] == "set") { for (j = 1; j < np; j++) p[j] = p[j + 1]; np-- }
+      else if (np && p[1] ~ /^(unset|edit|rename-section|remove-section)$/) wflag = 1
+      for (j = 2; j <= np; j++) if (p[j] ~ /hookspath/) bad()        # named as a value: suspicious
+      if (wflag) { bad(); next }
+      if (np == 0 || p[1] !~ /hookspath/) next
+      if (mode == "read") next                                        # --get core.hookspath [value-regex]
+      if (np == 1) next                                               # git config core.hookspath (a read)
+      if (np == 2 && p[2] == ".githooks" && !scope) next              # the one allowed write
+      bad()
+    }
+    END { exit fail }'
+}
+
 # ---- 1. bypasses
 if printf '%s' "$n" | grep -Eq "$GITW"; then
   printf '%s' "$n" | grep -q 'no-verify' && add_reason "--no-verify skips the repo's leak hooks; not allowed"
-  rest="$(printf '%s' "$n" | sed -E 's/config( --local)? core\.hookspath \.githooks( |$)/ /g; s/config( --local)? (--get )?core\.hookspath( ;|$)/ /g')"
-  printf '%s' "$rest" | grep -q 'hookspath' && add_reason "overriding core.hooksPath disables the repo's leak hooks; only 'git config core.hooksPath .githooks' is allowed"
+  printf '%s' "$n" | grep -q 'hookspath' && ! hookspath_ok "$n" \
+    && add_reason "overriding core.hooksPath disables the repo's leak hooks; only 'git config core.hooksPath .githooks' is allowed"
   printf '%s' "$n" | grep -Eq 'git_config_(count|parameters|key|value|global|system|nosystem)|--config-env' \
     && add_reason "GIT_CONFIG_* / --config-env can override hooks; not allowed"
   printf '%s' "$n" | grep -Eq "$GITCMD"'commit[[:space:]]([^;&|]*[[:space:]])?-[a-z]*n[a-z]*([[:space:]]|$)' \

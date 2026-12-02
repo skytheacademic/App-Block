@@ -128,6 +128,23 @@ for c in "git commit --no-verify -m x" "git commit -nm x" "git commit -a -n -m x
   check "hook: bypass denied: $c" 'denied "$(H "$c" "$R")"'
 done
 check "hook: setting hooksPath to .githooks allowed" '[ -z "$(H "git config core.hooksPath .githooks" "$R")" ]'
+# reads of hooksPath are not overrides
+for c in "git config --get core.hooksPath" "git config core.hooksPath" "git config --get-all core.hooksPath" \
+         "git config --local --get core.hooksPath" "git config --show-origin --get core.hooksPath" \
+         "git config --list" "git config --list --show-origin" "git config get core.hooksPath" \
+         "git -C \"$SP\" config --get core.hooksPath" "git config --local core.hooksPath .githooks" \
+         "git config --list --show-origin | grep -i hookspath" "echo \$(git config --get core.hooksPath)"; do
+  check "hook: hooksPath read/allowed: $c" '[ -z "$(H "$c" "$R")" ]'
+done
+# ... while real overrides still are
+for c in "git config core.hooksPath /dev/null" "git config core.hooksPath .git/hooks" "git config --unset core.hooksPath" \
+         "git config --unset-all core.hooksPath" "git config --replace-all core.hooksPath x" "git config --add core.hooksPath x" \
+         "git config --global core.hooksPath .githooks" "git config --file .git/config core.hooksPath x" \
+         "git config set core.hooksPath x" "git config unset core.hooksPath" "git config --get core.hooksPath && git config core.hooksPath x" \
+         "git -c core.hooksPath=x config --get core.hooksPath" "git config --get core.hooksPath; git -c core.hooksPath=/dev/null push" \
+         "echo hooksPath=x >> .git/config && git status" "GIT_CONFIG_PARAMETERS=x git config --get core.hooksPath"; do
+  check "hook: hooksPath override still denied: $c" 'denied "$(H "$c" "$R")"'
+done
 # command text, files, paths
 check "hook: snapshot line in the command text denied" 'denied "$(H "gh pr comment 1 --body \"$(shape_line)\"" "$R")"'
 shape_line > "$SCRATCH/body.md"; echo "plain" > "$SCRATCH/ok.md"
@@ -172,5 +189,17 @@ out="$(APPBLOCK_KNOWN_REPOS="$B" bash "$HOOKS/bootstrap-githooks.sh")"
 check "SessionStart bootstrap sets hooksPath, says so" '[ "$(git -C "$B" config --get core.hooksPath)" = .githooks ] && printf "%s" "$out" | grep -q SET' "$out"
 out="$(APPBLOCK_KNOWN_REPOS="$B" bash "$HOOKS/bootstrap-githooks.sh")"
 check "SessionStart bootstrap is quiet when already set" '[ -z "$out" ]' "$out"
+# main checkout on a branch WITHOUT .githooks, listed first; its worktree (same shared config) has it
+M="$SCRATCH/mainold"; git clone -q "$R" "$M"; git -C "$M" config --unset core.hooksPath 2>/dev/null
+git -C "$M" checkout -q -b old; git -C "$M" rm -q -r .githooks; git -C "$M" commit -q --no-verify -m "no githooks"
+git -C "$M" worktree add -q "$SCRATCH/mainold-wt" -b newer origin/main 2>/dev/null
+check "bootstrap setup: main has no .githooks, worktree does, hooksPath unset" \
+  '[ ! -e "$M/.githooks" ] && [ -f "$SCRATCH/mainold-wt/.githooks/pre-push" ] && [ -z "$(git -C "$M" config --get core.hooksPath)" ]'
+out="$(APPBLOCK_KNOWN_REPOS="$M;$SCRATCH/mainold-wt" bash "$HOOKS/bootstrap-githooks.sh")"
+check "bootstrap: main without .githooks visited first still sets the shared hooksPath via its worktree" \
+  '[ "$(git -C "$M" config --get core.hooksPath)" = .githooks ] && [ "$(git -C "$SCRATCH/mainold-wt" config --get core.hooksPath)" = .githooks ] && printf "%s" "$out" | grep -q SET' "$out"
+N="$SCRATCH/nohooks"; git init -q "$N"; echo x > "$N/a"; git -C "$N" add a; git -C "$N" commit -q --no-verify -m a
+out="$(APPBLOCK_KNOWN_REPOS="$N" bash "$HOOKS/bootstrap-githooks.sh")"
+check "bootstrap: a clone with no .githooks in any worktree is left alone" '[ -z "$(git -C "$N" config --get core.hooksPath)" ] && [ -z "$out" ]' "$out"
 
 finish
