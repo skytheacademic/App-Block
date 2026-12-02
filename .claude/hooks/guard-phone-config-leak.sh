@@ -111,8 +111,10 @@ while IFS= read -r tok; do
   [ -n "$tok" ] || continue
   case "$tok" in /*|[A-Za-z]:/*) f="$tok" ;; *) f="$cwd/$tok" ;; esac
   [ -f "$f" ] && files+=("$f")
-  printf '%s\n' "$tok" | tr 'A-Z' 'a-z' | grep -Eq '(^|/)phone[-_ ]?config(/|$)|(^|/)latest\.txt$|snapshot[^/]*\.txt$|install-check-[^/]*\.txt$' \
-    && ! printf '%s\n' "$tok" | grep -Eq '(^|/)tools/phone-config/[a-z-]+\.(sh|md)$|guard-phone-config-leak\.sh$' \
+  # A phone-config folder (the tooling's own tools/phone-config/ excepted), or a snapshot-like file
+  # name anywhere (including inside tools/phone-config/).
+  printf '%s\n' "$tok" | tr 'A-Z' 'a-z' | sed -E 's#(^|/)tools/phone-config(/|$)#\1tools/x\2#g' \
+    | grep -Eq '(^|/)phone[-_ ]?config(/|$)|(^|/)latest\.txt$|(^|/)[^/]*snapshot[^/]*\.txt$|(^|/)install-check-[^/]*\.txt$|(^|/)\.pending-install$' \
     && add_reason "the command names a phone-config path: $tok"
 done < <(printf '%s' "$cmd" | tr '\\' '/' | tr '\n\t;|&()<>' '        ' \
           | grep -Eo '"[^"]*"|'"'"'[^'"'"']*'"'"'|[^ "'"'"']+' | tr -d '"'"'")

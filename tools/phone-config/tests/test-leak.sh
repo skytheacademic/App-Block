@@ -139,6 +139,8 @@ check "hook: gh gist create phone-config/latest.txt denied by path" 'denied "$(H
 mkdir -p "$SCRATCH/phone-config-check-x"; echo plain > "$SCRATCH/phone-config-check-x/ok.md"
 check "hook: a checkout folder named phone-config-check-* is not a phone-config path" \
   '[ -z "$(H "gh pr create --body-file \"$SCRATCH/phone-config-check-x/ok.md\"" "$SCRATCH")" ] && [ -z "$(H "git -C \"$SCRATCH/phone-config-check-x\" status" "$SCRATCH")" ]'
+check "hook: naming the tooling folder tools/phone-config is fine" '[ -z "$(H "git ls-files -s tools/phone-config .githooks" "$R")" ]'
+check "hook: a snapshot-like name inside tools/phone-config is still denied" 'denied "$(H "gh gist create tools/phone-config/latest.txt" "$R")"'
 # add / commit scans
 shape_line > "$R/new.md"
 check "hook: git add -A with an untracked leak denied" 'denied "$(H "git add -A" "$R")"'
