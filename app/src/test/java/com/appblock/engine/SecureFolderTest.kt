@@ -189,7 +189,7 @@ class SecureFolderTest {
     }
 
     @Test fun `a downgrade re-seeds`() {
-        val stored = phoneV5().copy(version = 7)
+        val stored = phoneV5().copy(version = DurableSettings.RULES_VERSION + 1)
         val out = DurableSettings.migrate(stored, seed)
         assertEquals(seed.version, out.version)
         assertNull(out.targets.getValue(Target.INSTAGRAM_REELS_EXPLORE).schedule)

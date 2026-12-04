@@ -7,12 +7,14 @@ package com.appblock.engine
 object DefaultRules {
 
     /**
-     * Instagram's closing hours (user's call, 2026-08-06): **shut 06:00–11:00 on weekdays and
-     * 06:00–10:00 at weekends**, open the rest of the day.
+     * Instagram's closing hours: **shut 06:00–13:00 on weekdays and 06:00–11:00 at weekends**, open
+     * the rest of the day. (User's call 2026-12-04: swap the phone's weekday ↔ weekend blocks, which
+     * read 06–11 weekdays / 06–13 weekends off the phone; the source had said 06–11 / 06–10 since
+     * 2026-08-06. RULES_VERSION 7 carries the swap to the phone.)
      *
      * Authored as *allowed* windows because that is what [Schedule] stores, so a closed span becomes
      * the two open spans either side of it. Windows never wrap midnight by construction
-     * ([TimeWindow]), and 00:00–06:00 / 11:00–24:00 already respect that, so no day needs splitting.
+     * ([TimeWindow]), and 00:00–06:00 / 13:00–24:00 already respect that, so no day needs splitting.
      *
      * ⚠️ **This deliberately closes DMs, feed and stories too**, which CONSTRAINTS §1 otherwise keeps
      * always-free. That exemption is about the *cap* — pricing feed time against the reels budget —
@@ -21,7 +23,7 @@ object DefaultRules {
      */
     val MORNINGS_CLOSED: Schedule = Schedule(
         java.time.DayOfWeek.entries.associateWith { day ->
-            val reopen = if (day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY) 10 * 60 else 11 * 60
+            val reopen = if (day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY) 11 * 60 else 13 * 60
             listOf(TimeWindow(0, 6 * 60), TimeWindow(reopen, TimeWindow.DAY_MINUTES))
         },
     )

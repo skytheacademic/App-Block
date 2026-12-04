@@ -91,8 +91,13 @@ data class DurableSettings(
          * **Additive** ([ADDITIVE_VERSIONS]): the phone's stored config had moved off the v5 defaults
          * — Reels & Explore carries an 18:00–20:00 window the source never had — so a full re-seed
          * would have deleted that window, a loosening nobody gated. This bump only adds the new row.)
+         * (v7: 2026-12-04, owner's call — a **patch** ([PATCHES]): [Target.INSTAGRAM_APP]'s schedule
+         * becomes the new [DefaultRules.MORNINGS_CLOSED] (weekday ↔ weekend blocks swapped: closed
+         * 06–13 weekdays, 06–11 weekends), and the leftover Survival Manual test row
+         * (`pkg:org.ligi.survivalmanual`) is removed. Every other stored row stays as the phone has it.
+         * The weekend change and the removal are loosenings, approved by the owner in chat.)
          */
-        const val RULES_VERSION: Int = 6
+        const val RULES_VERSION: Int = 7
 
         /**
          * Versions whose bump only **adds** built-ins. Crossing only these keeps every stored row as
@@ -100,6 +105,26 @@ data class DurableSettings(
          * other version in the path means a full re-seed, the original desk path.
          */
         val ADDITIVE_VERSIONS: Set<Int> = setOf(6)
+
+        /** The Survival Manual test row removed by v7. */
+        val SURVIVAL_MANUAL: Target = Target.forPackage("org.ligi.survivalmanual")
+
+        /**
+         * Versions whose bump rewrites **named rows only**. Each patch gets the stored config (after
+         * any earlier steps) and the seed, and returns the config with just its rows changed; every
+         * row it doesn't name stays exactly as stored. Missing seed built-ins are still appended, as
+         * on the additive path.
+         */
+        val PATCHES: Map<Int, (DurableSettings, DurableSettings) -> DurableSettings> = mapOf(
+            7 to { stored, seed ->
+                val targets = LinkedHashMap(stored.targets)
+                targets.remove(SURVIVAL_MANUAL)
+                val ig = targets[Target.INSTAGRAM_APP]
+                val seedIg = seed.targets[Target.INSTAGRAM_APP]
+                if (ig != null && seedIg != null) targets[Target.INSTAGRAM_APP] = ig.copy(schedule = seedIg.schedule)
+                stored.copy(targets = targets)
+            },
+        )
 
         /**
          * What a stored config becomes when its version differs from the build's [seed].
@@ -111,16 +136,18 @@ data class DurableSettings(
          *   picker-added (`pkg:`) targets carry across with their settings intact.
          */
         fun migrate(stored: DurableSettings, seed: DurableSettings): DurableSettings {
+            val steps = (stored.version + 1)..seed.version
             val additive = stored.version < seed.version &&
-                ((stored.version + 1)..seed.version).all { it in ADDITIVE_VERSIONS }
+                steps.all { it in ADDITIVE_VERSIONS || it in PATCHES }
             if (additive) {
-                val (builtIns, picked) = stored.targets.entries.partition { it.key.userPackage == null }
-                val added = seed.targets.filterKeys { it !in stored.targets }
+                val patched = steps.fold(stored) { acc, v -> PATCHES[v]?.invoke(acc, seed) ?: acc }
+                val (builtIns, picked) = patched.targets.entries.partition { it.key.userPackage == null }
+                val added = seed.targets.filterKeys { it !in patched.targets && it.userPackage == null }
                 val targets = LinkedHashMap<Target, TargetSettings>()
                 builtIns.forEach { targets[it.key] = it.value }
                 targets.putAll(added)
                 picked.forEach { targets[it.key] = it.value }
-                return stored.copy(version = seed.version, targets = targets)
+                return patched.copy(version = seed.version, targets = targets)
             }
             val picked = stored.targets.filterKeys { it.userPackage != null && it !in seed.targets }
             return seed.copy(targets = seed.targets + picked)
