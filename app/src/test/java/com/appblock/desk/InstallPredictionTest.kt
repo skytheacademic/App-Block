@@ -38,11 +38,11 @@ class InstallPredictionTest {
     private fun snapshot(s: DurableSettings?, domains: List<String> = emptyList()) =
         ConfigSnapshot.render(ConfigSnapshot.Build("0.14.0", 29L, 5), s, domains)
 
-    @Test fun `phone-shaped v5 config through the additive 5 to 6 migration - only the Secure Folder row is added`() {
+    @Test fun `phone-shaped v5 config through the 5 to 7 migration (additive v6, patch v7) - only the Secure Folder row is added`() {
         val r = InstallPrediction.predict(snapshot(driftedV5()), seed, "0.15.0", 30L)
         assertEquals(r.report, 1, r.changes)
         assertEquals(0, r.loosenings)
-        assertTrue(r.report, "path: ADDITIVE v5->v6" in r.report)
+        assertTrue(r.report, "path: PATCH v5->v7" in r.report)
         assertTrue(r.report, "[TIGHTEN] Secure Folder (secure_folder): row added" in r.report)
         assertTrue(r.report, "+ allowed MON 00:00-06:00,16:00-24:00" in r.report)
         assertTrue(r.report.startsWith("source 0.15.0 (30)"))
@@ -84,9 +84,9 @@ class InstallPredictionTest {
     }
 
     @Test fun `a full re-seed is reported with every loosening, before and after`() {
-        // v3 → v6 crosses non-additive versions: the built-ins come back as source defaults.
+        // v3 → v7 crosses non-additive versions: the built-ins come back as source defaults.
         val r = InstallPrediction.predict(snapshot(driftedV5(version = 3)), seed, "0.15.0", 30L)
-        assertTrue(r.report, "FULL RE-SEED v3->v6" in r.report)
+        assertTrue(r.report, "FULL RE-SEED v3->v7" in r.report)
         assertTrue(r.report, "[LOOSEN] Reels + Explore (ig_reels_explore): allowed hours widened" in r.report)
         assertTrue(r.report, "- allowed MON 18:00-20:00" in r.report)
         assertTrue(r.report, "+ allowed any-time" in r.report)
@@ -113,5 +113,32 @@ class InstallPredictionTest {
 
     @Test fun `text without the marker is not checked`() {
         assertEquals("NOT CHECKED", InstallPrediction.predict("garbage", seed).verdict)
+    }
+
+    @Test fun `phone as read 2026-12-04 - v7 swaps Instagram hours and drops Survival Manual, nothing else`() {
+        val v6 = driftedV5(version = 6).let { d ->
+            val ig = d.targets.getValue(Target.INSTAGRAM_APP).copy(
+                schedule = Schedule(DayOfWeek.entries.associateWith { day ->
+                    val reopen = if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) 13 else 11
+                    listOf(TimeWindow(0, 6 * 60), TimeWindow(reopen * 60, TimeWindow.DAY_MINUTES))
+                }),
+            )
+            d.copy(
+                targets = LinkedHashMap(d.targets).apply {
+                    put(Target.INSTAGRAM_APP, ig)
+                    put(Target.SECURE_FOLDER, seed.targets.getValue(Target.SECURE_FOLDER))
+                    put(DurableSettings.SURVIVAL_MANUAL, TargetSettings(true, 0, 0, 0))
+                },
+            )
+        }
+        val r = InstallPrediction.predict(snapshot(v6), seed, "0.15.1", 31L)
+        assertTrue(r.report, "path: PATCH v6->v7" in r.report)
+        assertTrue(r.report, "ig_app" in r.report)
+        assertTrue(r.report, "survivalmanual" in r.report)
+        assertFalse(r.report, "ig_reels_explore" in r.report)
+        assertFalse(r.report, "secure_folder" in r.report)
+        assertFalse(r.report, "exception window" in r.report)
+        assertTrue(r.loosenings >= 1)
+        assertTrue(r.verdict.startsWith("LOOSENS"))
     }
 }

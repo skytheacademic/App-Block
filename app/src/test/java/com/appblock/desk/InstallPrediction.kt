@@ -73,11 +73,16 @@ object InstallPrediction {
             out.appendLine("path: none (stored v${before.version} = build v${seed.version}; stored rows kept as they are)")
             after = before
         } else {
+            val steps = (before.version + 1)..seed.version
             val additive = before.version < seed.version &&
-                ((before.version + 1)..seed.version).all { it in DurableSettings.ADDITIVE_VERSIONS }
+                steps.all { it in DurableSettings.ADDITIVE_VERSIONS || it in DurableSettings.PATCHES }
+            val patches = steps.filter { it in DurableSettings.PATCHES }
             out.appendLine(
-                "path: " + if (additive) {
+                "path: " + if (additive && patches.isEmpty()) {
                     "ADDITIVE v${before.version}→v${seed.version} (stored rows kept, missing built-ins appended)"
+                } else if (additive) {
+                    "PATCH v${before.version}→v${seed.version} (stored rows kept except those patched by " +
+                        patches.joinToString(",") { "v$it" } + "; missing built-ins appended)"
                 } else {
                     "FULL RE-SEED v${before.version}→v${seed.version} (built-ins replaced by source defaults)"
                 },

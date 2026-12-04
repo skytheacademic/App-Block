@@ -64,7 +64,7 @@ class ConfigSnapshotTest {
     @Test fun `renders hours, caps, mode and the exception window`() {
         val text = render(fixture())
         assertTrue("target ig_reels_explore allowed MON 18:00-20:00" in text)
-        assertTrue("target ig_app allowed MON 00:00-06:00,11:00-24:00" in text)
+        assertTrue("target ig_app allowed MON 00:00-06:00,13:00-24:00" in text)
         assertTrue("target ig_app enabled=1 mode=schedule-only" in text)
         assertTrue("target pkg:com.example.picked caps weekday=5 weekend=7 exceptionMax=9" in text)
         assertTrue("target tiktok enabled=0 mode=daily-budget" in text)
