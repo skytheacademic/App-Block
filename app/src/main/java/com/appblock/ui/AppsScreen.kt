@@ -19,8 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.appblock.R
+import com.appblock.engine.DayBoundary
 import com.appblock.engine.DayLabels
 import com.appblock.engine.ExceptionState
+import com.appblock.engine.HolidayCalendar
 import com.appblock.engine.Target
 import com.appblock.engine.TargetSettings
 import com.appblock.engine.TargetStatus
@@ -47,6 +49,7 @@ fun AppsScreen(
     onAdd: () -> Unit,
     onOpenLock: () -> Unit,
     modifier: Modifier = Modifier,
+    calendar: HolidayCalendar = HolidayCalendar(),
 ) {
     val lamp = LocalLamp.current
     Column(
@@ -100,6 +103,7 @@ fun AppsScreen(
                     settings = settings,
                     status = statuses[target],
                     now = now,
+                    calendar = calendar,
                     windowMinutes = rules.saved.exceptionWindowMinutes,
                     onEdit = { onEdit(target) },
                     onEnabledChange = { rules.setEnabled(target, it) },
@@ -137,6 +141,7 @@ private fun TargetCard(
     settings: TargetSettings,
     status: TargetStatus?,
     now: LocalDateTime,
+    calendar: HolidayCalendar,
     windowMinutes: Int,
     onEdit: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
@@ -158,6 +163,13 @@ private fun TargetCard(
                     style = LampType.micro.copy(fontFeatureSettings = "tnum"),
                     color = lamp.neutral600,
                 )
+                holidaySummary(settings)?.let { line ->
+                    Text(
+                        text = line,
+                        style = LampType.micro.copy(fontFeatureSettings = "tnum"),
+                        color = lamp.neutral600,
+                    )
+                }
             }
             Spacer(Modifier.width(11.dp))
             LampToggle(checked = settings.enabled, onCheckedChange = onEnabledChange)
@@ -187,7 +199,8 @@ private fun TargetCard(
         // The strip follows the *draft* schedule: you are looking at it while you edit it, and a
         // strip that only moved after a 2-hour window would be useless for authoring.
         DayStrip(
-            schedule = settings.schedule,
+            // On a holiday the strip shows the holiday hours, which are the ones in force.
+            schedule = TargetSummaries.scheduleOn(settings, DayBoundary.logicalDay(now), calendar),
             dayOfWeek = now.dayOfWeek,
             minuteOfDay = now.hour * 60 + now.minute,
             modifier = Modifier.padding(top = 10.dp),
@@ -226,6 +239,23 @@ private fun ruleSummary(settings: TargetSettings): String {
             formatWindow(summary.limits[1].minutes),
             DayLabels.of(summary.limits[1].days),
         )
+    }
+}
+
+/** "Holidays: 30 min, any time", or null for a target that treats a holiday as an ordinary day. */
+@Composable
+private fun holidaySummary(settings: TargetSettings): String? {
+    val rule = settings.holiday ?: return null
+    val windows = rule.hours
+    val hours = when {
+        windows == null -> stringResource(R.string.apps_holiday_any_time)
+        windows.isEmpty() -> stringResource(R.string.apps_holiday_closed)
+        else -> windows.joinToString(", ") { "${formatHm(it.startMinuteOfDay)}–${formatHm(it.endMinuteOfDay)}" }
+    }
+    return if (settings.scheduleOnly) {
+        stringResource(R.string.apps_rule_holiday_hours, hours)
+    } else {
+        stringResource(R.string.apps_rule_holiday_cap, formatWindow(rule.minutes), hours)
     }
 }
 

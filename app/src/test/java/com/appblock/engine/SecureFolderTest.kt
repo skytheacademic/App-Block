@@ -163,7 +163,8 @@ class SecureFolderTest {
         val stored = phoneV5()
         val out = DurableSettings.migrate(stored, seed)
         assertEquals(DurableSettings.RULES_VERSION, out.version)
-        for ((t, s) in stored.targets) assertEquals(s, out.targets[t])
+        // The later v8 patch adds holiday rules; everything else is as stored.
+        for ((t, s) in stored.targets) assertEquals(s.copy(holiday = null), out.targets.getValue(t).copy(holiday = null))
         assertEquals(seed.targets.getValue(Target.SECURE_FOLDER), out.targets[Target.SECURE_FOLDER])
         assertEquals(reelsEvenings, out.targets.getValue(Target.INSTAGRAM_REELS_EXPLORE).schedule)
         assertEquals(45, out.exceptionWindowMinutes)

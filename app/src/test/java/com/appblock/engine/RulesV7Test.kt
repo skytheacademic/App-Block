@@ -37,11 +37,11 @@ class RulesV7Test {
         )
     }
 
-    private val seed = DurableSettings.from(DefaultRules.rules, disabled = setOf(Target.TIKTOK))
+    /** As a version-7 build saw it, so only v7's own step is replayed. */
+    private val seed = DurableSettings.from(DefaultRules.rules, version = 7, disabled = setOf(Target.TIKTOK))
     private fun at(day: Int, h: Int, m: Int = 0) = LocalDateTime.of(2026, 12, day, h, m) // 2026-12-07 = Monday
 
-    @Test fun `version is 7 and 6 to 7 is not a re-seed`() {
-        assertEquals(7, DurableSettings.RULES_VERSION)
+    @Test fun `6 to 7 is not a re-seed`() {
         assertEquals(7, DurableSettings.migrate(phoneV6(), seed).version)
     }
 

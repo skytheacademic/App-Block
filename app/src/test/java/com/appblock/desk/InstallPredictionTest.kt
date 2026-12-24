@@ -20,11 +20,14 @@ import org.junit.Test
 class InstallPredictionTest {
 
     private val seed = InstallPrediction.releaseSeed()
+    /** As a version-7 build saw it, for the scenarios that predate holiday mode. */
+    private val v7seed = seed.copy(version = 7)
     private val picked = Target.forPackage("com.example.picked")
 
     /** A v5-era config that drifted: an 18:00–20:00 Reels window, a picked app, a 45-minute exception window. */
     private fun driftedV5(version: Int = 5): DurableSettings {
-        val v5 = seed.targets.filterKeys { it != Target.SECURE_FOLDER }
+        // No holiday rules: no stored config older than v8 has any.
+        val v5 = seed.targets.filterKeys { it != Target.SECURE_FOLDER }.mapValues { it.value.copy(holiday = null) }
         val reels = v5.getValue(Target.INSTAGRAM_REELS_EXPLORE).copy(
             schedule = Schedule(DayOfWeek.entries.associateWith { listOf(TimeWindow(18 * 60, 20 * 60)) }),
         )
@@ -39,7 +42,7 @@ class InstallPredictionTest {
         ConfigSnapshot.render(ConfigSnapshot.Build("0.14.0", 29L, 5), s, domains)
 
     @Test fun `phone-shaped v5 config through the 5 to 7 migration (additive v6, patch v7) - only the Secure Folder row is added`() {
-        val r = InstallPrediction.predict(snapshot(driftedV5()), seed, "0.15.0", 30L)
+        val r = InstallPrediction.predict(snapshot(driftedV5()), v7seed, "0.15.0", 30L)
         assertEquals(r.report, 1, r.changes)
         assertEquals(0, r.loosenings)
         assertTrue(r.report, "path: PATCH v5->v7" in r.report)
@@ -85,7 +88,7 @@ class InstallPredictionTest {
 
     @Test fun `a full re-seed is reported with every loosening, before and after`() {
         // v3 → v7 crosses non-additive versions: the built-ins come back as source defaults.
-        val r = InstallPrediction.predict(snapshot(driftedV5(version = 3)), seed, "0.15.0", 30L)
+        val r = InstallPrediction.predict(snapshot(driftedV5(version = 3)), v7seed, "0.15.0", 30L)
         assertTrue(r.report, "FULL RE-SEED v3->v7" in r.report)
         assertTrue(r.report, "[LOOSEN] Reels + Explore (ig_reels_explore): allowed hours widened" in r.report)
         assertTrue(r.report, "- allowed MON 18:00-20:00" in r.report)
@@ -111,6 +114,24 @@ class InstallPredictionTest {
         assertTrue(r.report, "may add 0 app(s), 1 site(s)" in r.report)
     }
 
+    @Test fun `7 to 8 reports holiday changes only, as loosenings`() {
+        // A picked app with a short window, so "any time on holidays" shows as a change.
+        val evenings = Schedule(DayOfWeek.entries.associateWith { listOf(TimeWindow(19 * 60, 21 * 60)) })
+        val phone = driftedV5(version = 7).let { d ->
+            d.copy(targets = d.targets + (picked to d.targets.getValue(picked).copy(schedule = evenings)))
+        }
+        val r = InstallPrediction.predict(snapshot(phone), seed, "0.16.0", 32L)
+        assertTrue(r.report, "path: PATCH v7->v8" in r.report)
+        assertTrue(r.report, "[LOOSEN] X (x): holiday cap a normal day -> 60 min" in r.report)
+        assertTrue(r.report, "- holiday none" in r.report)
+        assertTrue(r.report, "+ holiday minutes=60 hours=any-time" in r.report)
+        // The picked app gains "any time, its own 5-minute cap"; its normal-day rules don't move.
+        assertTrue(r.report, "+ holiday minutes=5 hours=any-time" in r.report)
+        assertFalse(r.report, "caps weekday" in r.report)
+        assertFalse(r.report, "exception window" in r.report)
+        assertTrue(r.verdict.startsWith("LOOSENS"))
+    }
+
     @Test fun `text without the marker is not checked`() {
         assertEquals("NOT CHECKED", InstallPrediction.predict("garbage", seed).verdict)
     }
@@ -126,12 +147,12 @@ class InstallPredictionTest {
             d.copy(
                 targets = LinkedHashMap(d.targets).apply {
                     put(Target.INSTAGRAM_APP, ig)
-                    put(Target.SECURE_FOLDER, seed.targets.getValue(Target.SECURE_FOLDER))
+                    put(Target.SECURE_FOLDER, seed.targets.getValue(Target.SECURE_FOLDER).copy(holiday = null))
                     put(DurableSettings.SURVIVAL_MANUAL, TargetSettings(true, 0, 0, 0))
                 },
             )
         }
-        val r = InstallPrediction.predict(snapshot(v6), seed, "0.15.1", 31L)
+        val r = InstallPrediction.predict(snapshot(v6), v7seed, "0.15.1", 31L)
         assertTrue(r.report, "path: PATCH v6->v7" in r.report)
         assertTrue(r.report, "ig_app" in r.report)
         assertTrue(r.report, "survivalmanual" in r.report)

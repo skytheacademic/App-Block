@@ -177,6 +177,15 @@
     <string name="limits_weekday">Weekday cap</string>
     <string name="limits_weekend">Weekend cap</string>
     <string name="limits_ceiling">Exception ceiling</string>
+    <string name="holiday_toggle">Different on holidays</string>
+    <string name="holiday_minutes">Holiday cap</string>
+    <string name="holiday_hours_toggle">Only certain holiday hours</string>
+    <string name="holiday_note">Holidays are built into the app: Jan 1, Jul 4, Dec 24, 25 and 31, Memorial Day, Labor Day, Thanksgiving and the Friday after, and any private dates. Each runs 04:00 to 04:00.</string>
+    <string name="today_holiday">Holiday</string>
+    <string name="apps_rule_holiday_cap">Holidays: %1$s, %2$s</string>
+    <string name="apps_rule_holiday_hours">Holidays: %1$s</string>
+    <string name="apps_holiday_any_time">any time</string>
+    <string name="apps_holiday_closed">closed</string>
     <string name="limits_remove_app">Remove app</string>
     <string name="limits_hint_clean">No unsaved changes.</string>
     <string name="limits_hint_loosen">Loosening — commit it on the Lock tab, inside a window.</string>

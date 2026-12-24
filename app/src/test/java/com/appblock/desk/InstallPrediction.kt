@@ -158,6 +158,6 @@ object InstallPrediction {
         if (s == null) return emptyList()
         val head = "enabled=${if (s.enabled) 1 else 0} mode=${if (s.scheduleOnly) "schedule-only" else "daily-budget"}"
         val caps = if (s.scheduleOnly) emptyList() else listOf("caps weekday=${s.weekdayMinutes} weekend=${s.weekendMinutes} exceptionMax=${s.exceptionMaxMinutes}")
-        return listOf(head) + caps + ConfigSnapshot.scheduleLines(s.schedule)
+        return listOf(head) + caps + ConfigSnapshot.scheduleLines(s.schedule) + ConfigSnapshot.holidayLine(s)
     }
 }

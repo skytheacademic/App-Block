@@ -26,12 +26,11 @@ import androidx.compose.ui.unit.dp
 import com.appblock.R
 import com.appblock.engine.Access
 import com.appblock.engine.Availability
-import com.appblock.engine.DayBoundary
 import com.appblock.engine.DayLabels
-import com.appblock.engine.DayType
 import com.appblock.engine.DayUsage
 import com.appblock.engine.DurableSettings
 import com.appblock.engine.ExceptionState
+import com.appblock.engine.HolidayCalendar
 import com.appblock.engine.Target
 import com.appblock.engine.TargetStatus
 import com.appblock.engine.TargetSummaries
@@ -75,6 +74,8 @@ enum class TargetState { OPEN, SPENT, CLOSED, OFF }
 fun TodayScreen(
     now: LocalDateTime,
     logicalDay: LocalDate,
+    /** [logicalDay] is a built-in holiday, so holiday rules are in force. */
+    isHoliday: Boolean = false,
     rows: List<TodayRow>,
     /** Σ remaining seconds over enabled targets — the hero. */
     remainingSeconds: Long,
@@ -109,8 +110,10 @@ fun TodayScreen(
                 color = lamp.text,
                 modifier = Modifier.alignByBaseline().weight(1f),
             )
+            val day = formatLogicalDay(logicalDay)
+            val label = if (isHoliday) "$day · ${stringResource(R.string.today_holiday)}" else day
             Text(
-                text = "${formatLogicalDay(logicalDay)} · ${formatClock(now)}",
+                text = "$label · ${formatClock(now)}",
                 style = LampType.micro,
                 color = lamp.neutral600,
                 modifier = Modifier.alignByBaseline(),
@@ -557,12 +560,13 @@ fun todayRows(
     usageSecondsFor: (Target) -> Long,
     today: LocalDate,
     todayDayOfWeek: java.time.DayOfWeek,
+    calendar: HolidayCalendar = HolidayCalendar(),
 ): List<TodayRow> {
     val byTarget = statuses.associateBy { it.target }
     return settings.targets.entries.map { (target, targetSettings) ->
         val status = byTarget[target]
         if (status == null || !targetSettings.enabled) {
-            val usage = TargetSummaries.todayUsage(targetSettings, null, today)
+            val usage = TargetSummaries.todayUsage(targetSettings, null, today, calendar)
             return@map TodayRow(
                 target = target,
                 usedSeconds = usageSecondsFor(target),
@@ -592,7 +596,7 @@ fun todayRows(
             raisedMinutes = (exception as? ExceptionState.Active)?.extraMinutes,
             exceptionPendingInMs = (exception as? ExceptionState.Pending)?.let { status.exceptionActivatesInMs },
             exceptionExtraMinutes = (exception as? ExceptionState.Pending)?.extraMinutes,
-            scheduleWindow = todaysWindow(targetSettings, todayDayOfWeek),
+            scheduleWindow = todaysWindow(targetSettings, today, todayDayOfWeek, calendar),
         )
     }
 }
@@ -612,6 +616,7 @@ fun weekRows(
     today: LocalDate,
     historyFor: (Target) -> List<DayUsage>,
     todaySecondsFor: (Target) -> Long,
+    calendar: HolidayCalendar = HolidayCalendar(),
 ): List<WeekRow> {
     val days = (WEEK_DAYS - 1 downTo 0).map { today.minusDays(it.toLong()) }
     var anyHistory = false
@@ -637,12 +642,9 @@ fun weekRows(
                     WeekDay(
                         date = date,
                         minutesUsed = (seconds / 60L).toInt(),
-                        // Each day is judged against *that* day's cap, weekday or weekend, so a
-                        // Saturday bar isn't measured against a Tuesday's allowance.
-                        capMinutes = when (DayBoundary.dayType(date)) {
-                            DayType.WEEKEND -> targetSettings.weekendMinutes
-                            DayType.WEEKDAY -> targetSettings.weekdayMinutes
-                        },
+                        // Each day is judged against *that* day's cap — weekday, weekend or holiday —
+                        // so a Saturday bar isn't measured against a Tuesday's allowance.
+                        capMinutes = TargetSummaries.capOn(targetSettings, date, calendar),
                     )
                 },
             )
@@ -655,9 +657,11 @@ private const val WEEK_DAYS = 7
 /** The allowed window covering [day], for the "outside 18:00–20:00" sub-line. */
 private fun todaysWindow(
     settings: com.appblock.engine.TargetSettings,
+    today: LocalDate,
     day: java.time.DayOfWeek,
+    calendar: HolidayCalendar,
 ): Pair<Int, Int>? =
-    TargetSummaries.of(settings).availability
+    TargetSummaries.of(settings.copy(schedule = TargetSummaries.scheduleOn(settings, today, calendar))).availability
         .filterIsInstance<Availability.Window>()
         .firstOrNull { day in it.days }
         ?.let { it.startMin to it.endMin }

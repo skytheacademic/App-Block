@@ -19,14 +19,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.appblock.R
 import com.appblock.engine.ChangeDirection
 import com.appblock.engine.DayLabels
+import com.appblock.engine.HolidayRule
 import com.appblock.engine.Schedule
 import com.appblock.engine.ScheduleEditorModel
 import com.appblock.engine.Target
 import com.appblock.engine.TargetSettings
+import com.appblock.engine.TimeWindow
 import com.appblock.engine.WindowRule
 import com.appblock.ui.theme.LampDimens
 import com.appblock.ui.theme.LampType
@@ -53,6 +57,7 @@ fun LimitsSheet(
     onWeekend: (Int) -> Unit,
     onCeiling: (Int) -> Unit,
     onSchedule: (Schedule?) -> Unit,
+    onHoliday: (HolidayRule?) -> Unit,
     onRemove: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -103,6 +108,12 @@ fun LimitsSheet(
         ScheduleEditor(
             schedule = settings.schedule,
             onScheduleChange = onSchedule,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+
+        HolidayEditor(
+            settings = settings,
+            onHoliday = onHoliday,
             modifier = Modifier.padding(top = 16.dp),
         )
 
@@ -211,6 +222,120 @@ private fun ScheduleEditor(
     }
 }
 
+/**
+ * The holiday rule: whether holidays differ at all, their cap, and optionally their hours. Holiday
+ * hours have no day chips — a holiday is whatever weekday it lands on — so they reuse the window
+ * editor with every day selected.
+ */
+@Composable
+private fun HolidayEditor(
+    settings: TargetSettings,
+    onHoliday: (HolidayRule?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val lamp = LocalLamp.current
+    val holiday = settings.holiday
+    // Each switch row is its own semantics group, so a screen reader (and a test) ties the switch to
+    // this label and not to every other label on the sheet.
+    Row(
+        modifier = modifier.fillMaxWidth().semantics { isTraversalGroup = true },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.holiday_toggle),
+            style = LampType.rowTitle,
+            color = lamp.text,
+            modifier = Modifier.weight(1f),
+        )
+        LampToggle(
+            checked = holiday != null,
+            // Switched on, it starts as "same as a Saturday" — nothing changes until you change it.
+            onCheckedChange = { on ->
+                onHoliday(
+                    if (on) {
+                        HolidayRule(settings.weekendMinutes, settings.schedule?.allowedByDay?.get(DayOfWeek.SATURDAY))
+                    } else {
+                        null
+                    },
+                )
+            },
+        )
+    }
+    if (holiday == null) return
+
+    if (!settings.scheduleOnly) {
+        LampStepperRow(
+            label = stringResource(R.string.holiday_minutes),
+            display = formatWindow(holiday.minutes),
+            onMinus = { onHoliday(holiday.copy(minutes = (holiday.minutes - CAP_STEP).coerceAtLeast(0))) },
+            onPlus = { onHoliday(holiday.copy(minutes = (holiday.minutes + CAP_STEP).coerceAtMost(MINUTES_PER_DAY))) },
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp).semantics { isTraversalGroup = true },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.holiday_hours_toggle),
+            style = LampType.rowTitle,
+            color = lamp.text,
+            modifier = Modifier.weight(1f),
+        )
+        LampToggle(
+            checked = holiday.hours != null,
+            onCheckedChange = { on ->
+                onHoliday(holiday.copy(hours = if (on) holidayHours(listOf(DEFAULT_WINDOW_RULE)) else null))
+            },
+        )
+    }
+
+    val hours = holiday.hours
+    if (hours != null) {
+        // Same local-authoring-state dance as ScheduleEditor.
+        var rules by remember { mutableStateOf(holidayRules(hours)) }
+        if (holidayHours(rules) != hours) rules = holidayRules(hours)
+
+        fun update(newRules: List<WindowRule>) {
+            rules = newRules
+            onHoliday(holiday.copy(hours = holidayHours(newRules)))
+        }
+
+        rules.forEachIndexed { i, rule ->
+            WindowRuleEditor(
+                rule = rule,
+                showDays = false,
+                showRemove = rules.size > 1,
+                onChange = { changed -> update(rules.toMutableList().also { it[i] = changed }) },
+                onRemove = { update(rules.filterIndexed { j, _ -> j != i }) },
+            )
+        }
+        LampButton(
+            text = stringResource(R.string.schedule_add),
+            onClick = { update(rules + DEFAULT_WINDOW_RULE) },
+            style = LampButtonStyle.Ghost,
+            textStyle = LampType.buttonSmall,
+            minHeight = 34.dp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+
+    Text(
+        text = stringResource(R.string.holiday_note),
+        style = LampType.micro,
+        color = lamp.neutral600,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+}
+
+/** Editor rules → the holiday's windows: compiled as a week of identical days, read off any one. */
+private fun holidayHours(rules: List<WindowRule>): List<TimeWindow> =
+    ScheduleEditorModel.toSchedule(rules).allowedByDay[DayOfWeek.MONDAY].orEmpty()
+
+private fun holidayRules(hours: List<TimeWindow>): List<WindowRule> =
+    ScheduleEditorModel.decompose(Schedule(DayOfWeek.entries.associateWith { hours }))
+
 /** One window rule: its day chips, a wrapping From/To range, and (if removable) a remove action. */
 @Composable
 private fun WindowRuleEditor(
@@ -218,22 +343,25 @@ private fun WindowRuleEditor(
     showRemove: Boolean,
     onChange: (WindowRule) -> Unit,
     onRemove: () -> Unit,
+    showDays: Boolean = true,
 ) {
     val lamp = LocalLamp.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (day in DayOfWeek.entries) {
-            DayChip(
-                label = DayLabels.short(day),
-                selected = day in rule.days,
-                onClick = {
-                    val days = if (day in rule.days) rule.days - day else rule.days + day
-                    onChange(rule.copy(days = days))
-                },
-                modifier = Modifier.weight(1f),
-            )
+    if (showDays) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (day in DayOfWeek.entries) {
+                DayChip(
+                    label = DayLabels.short(day),
+                    selected = day in rule.days,
+                    onClick = {
+                        val days = if (day in rule.days) rule.days - day else rule.days + day
+                        onChange(rule.copy(days = days))
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
     if (rule.days.isEmpty()) {

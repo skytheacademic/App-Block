@@ -109,9 +109,11 @@ object BlockFacts {
         alwaysBlocked: Boolean,
         now: LocalDateTime,
         exceptionWaitMs: Long,
+        holiday: HolidayRule? = null,
+        calendar: HolidayCalendar = HolidayCalendar(),
     ): Facts = when (reason) {
         BlockReason.SCHEDULE -> {
-            val opening = schedule?.nextOpening(now)
+            val opening = PolicyEngine.nextOpening(schedule, holiday, now, calendar)
             Facts(
                 returns = if (opening == null) {
                     Returns.NoAllowedHours

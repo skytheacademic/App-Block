@@ -6,8 +6,12 @@
 #
 # site <domain>                                    whole domain, subdomains included
 # app <package> <weekday> <weekend> <ceiling>      minutes per day, 0–1440; ceiling = max an exception can raise to
+# holiday <MM-DD>                                   a private holiday (the public ones are built in)
+#
+# `holiday` lines are the exception to "only tightens": that date follows the holiday rules.
 #
 # Built-in targets (TikTok, Instagram, X) live in DefaultRules.kt and can't be listed here.
 
 site example.com
 app com.example.app 30 30 60
+holiday 03-14

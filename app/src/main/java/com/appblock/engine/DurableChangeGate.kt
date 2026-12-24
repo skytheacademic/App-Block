@@ -1,5 +1,7 @@
 package com.appblock.engine
 
+import java.time.DayOfWeek
+
 /**
  * Which way a proposed [DurableSettings] edit moves enforcement. The commitment lock is built on one
  * asymmetry: the impulsive self only ever wants to *loosen*, so only loosening needs the QR/computer
@@ -167,6 +169,42 @@ object DurableChangeGate {
                 sd,
             )
         }
+        // Only when the holiday rule itself moves. With it unchanged, a weekday/weekend edit is
+        // already reported above; reporting it again here would count one change twice.
+        if (o.holiday != n.holiday) holidayFields(out, target, o, n)
+    }
+
+    /**
+     * A holiday-rule edit, judged on what each side actually allows on a holiday. With no rule that is
+     * the ordinary day's, and a holiday can land on any day of the week, so all seven are compared:
+     * looser on any one of them is a loosening.
+     */
+    private fun holidayFields(out: MutableList<FieldChange>, target: Target, o: TargetSettings, n: TargetSettings) {
+        if (!n.scheduleOnly) {
+            val d = reduce(DayOfWeek.entries.map { numeric(holidayCap(o, it), holidayCap(n, it)) })
+            if (d != ChangeDirection.NEUTRAL) {
+                fun label(s: TargetSettings) = s.holiday?.let { "${it.minutes} min" } ?: "a normal day"
+                out += FieldChange(target, "holiday cap ${label(o)} → ${label(n)}", d)
+            }
+        }
+        val hours = scheduleDirection(holidayWeek(o), holidayWeek(n))
+        if (hours != ChangeDirection.NEUTRAL) {
+            out += FieldChange(
+                target,
+                if (hours == ChangeDirection.LOOSEN) "holiday hours widened" else "holiday hours narrowed",
+                hours,
+            )
+        }
+    }
+
+    private fun holidayCap(s: TargetSettings, day: DayOfWeek): Int =
+        s.holiday?.minutes
+            ?: if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) s.weekendMinutes else s.weekdayMinutes
+
+    /** The hours a holiday would follow, as a week (one row per weekday it might land on). */
+    private fun holidayWeek(s: TargetSettings): Schedule? {
+        val rule = s.holiday ?: return s.schedule
+        return rule.hours?.let { windows -> Schedule(DayOfWeek.entries.associateWith { windows }) }
     }
 
     private fun cap(out: MutableList<FieldChange>, target: Target, name: String, from: Int, to: Int) {
