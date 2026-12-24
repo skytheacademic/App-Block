@@ -65,6 +65,8 @@ class BudgetCoordinator(
     private val ruleSource: RuleSource = RuleSource { DefaultRules.rules },
     /** Wait before an exception activates — injected so `debugFast` can shrink it (ActiveRules). */
     private val exceptionWaitMs: Long = ExceptionManager.WAIT_MS,
+    /** Which days are holidays. The app passes [com.appblock.ActiveRules.holidays], personal dates included. */
+    private val calendar: HolidayCalendar = HolidayCalendar(),
 ) {
     /** The target time accrues to — at most one, and never a [RuleMode.ScheduleOnly] one. */
     private var currentTarget: Target? = null
@@ -190,12 +192,12 @@ class BudgetCoordinator(
         }
         val nowLocal = clock.nowLocal()
         val today = today()
-        val dayType = DayBoundary.dayType(today)
         val now = clock.elapsedRealtimeMs()
         return rules.map { rule ->
             val exc = store.loadException(rule.target)
             val used = UsageTracker.secondsUsedOn(store.loadUsage(rule.target), today)
-            val scheduleBlocks = !PolicyEngine.scheduleAllows(rule.schedule, nowLocal)
+            val scheduleBlocks =
+                !PolicyEngine.scheduleAllows(rule.schedule, rule.holiday, nowLocal, calendar, today)
             when (val mode = rule.mode) {
                 is RuleMode.HardBlock ->
                     TargetStatus(rule.target, 0, 0, 0, used, 0, Access.BLOCK, exc, null, null)
@@ -220,8 +222,8 @@ class BudgetCoordinator(
 
                 is RuleMode.DailyBudget -> {
                     val extra = ExceptionManager.activeExtraMinutes(exc, rule.target)
-                    val normalCap = mode.normalMinutes(dayType)
-                    val effCap = PolicyEngine.effectiveCapMinutes(mode, dayType, extra)
+                    val normalCap = PolicyEngine.normalCapMinutes(mode, rule.holiday, today, calendar)
+                    val effCap = PolicyEngine.effectiveCapMinutes(mode, rule.holiday, today, calendar, extra)
                     val capSeconds = effCap * 60L
                     val remaining = (capSeconds - used).coerceAtLeast(0L)
                     val access =
@@ -234,7 +236,7 @@ class BudgetCoordinator(
                         target = rule.target,
                         normalCapMinutes = normalCap,
                         effectiveCapMinutes = effCap,
-                        exceptionMaxMinutes = mode.exceptionMaxMinutes,
+                        exceptionMaxMinutes = PolicyEngine.ceilingMinutes(mode, rule.holiday, today, calendar),
                         usedSeconds = used,
                         remainingSeconds = remaining,
                         access = access,
@@ -355,7 +357,8 @@ class BudgetCoordinator(
         for (rule in rules) {
             if (store.usageCorrupt(rule.target)) {
                 val burnSeconds = when (val mode = rule.mode) {
-                    is RuleMode.DailyBudget -> mode.exceptionMaxMinutes * 60L
+                    // The holiday cap can exceed the ceiling, and a burn below it would hand out time.
+                    is RuleMode.DailyBudget -> maxOf(mode.exceptionMaxMinutes, rule.holiday?.minutes ?: 0) * 60L
                     is RuleMode.HardBlock -> 24L * 3600L
                     // No budget to burn — its gate is the clock, not a counter, and the schedule
                     // still holds whatever this row says. Burning a day here would write a figure
@@ -484,10 +487,10 @@ class BudgetCoordinator(
         var budgetBlock: Decision? = null
         for (t in gates) {
             val rule = rules.firstOrNull { it.target == t } ?: continue
-            if (!PolicyEngine.scheduleAllows(rule.schedule, now)) {
+            if (!PolicyEngine.scheduleAllows(rule.schedule, rule.holiday, now, calendar, logicalDay)) {
                 return Decision(t, Access.BLOCK, BlockReason.SCHEDULE)
             }
-            val access = PolicyEngine.decide(rule, store.loadUsage(t), store.loadException(t), logicalDay)
+            val access = PolicyEngine.decide(rule, store.loadUsage(t), store.loadException(t), logicalDay, calendar)
             if (access == Access.BLOCK && budgetBlock == null) {
                 val reason = if (rule.mode is RuleMode.HardBlock) BlockReason.HARD_BLOCK else BlockReason.BUDGET
                 budgetBlock = Decision(t, Access.BLOCK, reason)

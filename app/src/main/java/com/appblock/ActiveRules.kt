@@ -6,6 +6,7 @@ import com.appblock.engine.AppTargets
 import com.appblock.engine.DefaultRules
 import com.appblock.engine.DurableSettings
 import com.appblock.engine.ExceptionManager
+import com.appblock.engine.HolidayCalendar
 import com.appblock.engine.RuleSource
 import com.appblock.engine.RuleStore
 import com.appblock.engine.SeedFile
@@ -50,6 +51,9 @@ object ActiveRules {
      * here; `SeedFileTest` is what reports them.
      */
     val seedFile: SeedFile.Seed = SeedFile.parse(BuildConfig.SEED)
+
+    /** The built-in holidays plus this build's private dates. Every coordinator and screen uses this one. */
+    val holidays: HolidayCalendar = HolidayCalendar(seedFile.holidays)
 
     fun ruleStore(context: Context): RuleStore = PrefsRuleStore(context, seed, seedFile.apps)
 

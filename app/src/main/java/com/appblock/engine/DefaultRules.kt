@@ -42,12 +42,27 @@ object DefaultRules {
         },
     )
 
+    /**
+     * The holiday rules (owner's picks, 2026-12-24): Instagram and Secure Folder open all day, Reels &
+     * Explore 30 min at any time, X 60 min. TikTok has none — it is switched off. RULES_VERSION 8
+     * carries these to the phone; the dates are in [HolidayCalendar].
+     */
+    private val OPEN_ALL_DAY = HolidayRule(minutes = 0)
+
     val rules: List<Rule> = listOf(
         Rule(Target.TIKTOK, RuleMode.DailyBudget(weekdayMinutes = 30, weekendMinutes = 30, exceptionMaxMinutes = 60)),
-        Rule(Target.INSTAGRAM_APP, RuleMode.ScheduleOnly, MORNINGS_CLOSED),
-        Rule(Target.INSTAGRAM_REELS_EXPLORE, RuleMode.DailyBudget(weekdayMinutes = 10, weekendMinutes = 10, exceptionMaxMinutes = 30)),
-        Rule(Target.X, RuleMode.DailyBudget(weekdayMinutes = 15, weekendMinutes = 20, exceptionMaxMinutes = 40)),
-        Rule(Target.SECURE_FOLDER, RuleMode.ScheduleOnly, WEEKDAY_DAYTIME_CLOSED),
+        Rule(Target.INSTAGRAM_APP, RuleMode.ScheduleOnly, MORNINGS_CLOSED, holiday = OPEN_ALL_DAY),
+        Rule(
+            Target.INSTAGRAM_REELS_EXPLORE,
+            RuleMode.DailyBudget(weekdayMinutes = 10, weekendMinutes = 10, exceptionMaxMinutes = 30),
+            holiday = HolidayRule(minutes = 30),
+        ),
+        Rule(
+            Target.X,
+            RuleMode.DailyBudget(weekdayMinutes = 15, weekendMinutes = 20, exceptionMaxMinutes = 40),
+            holiday = HolidayRule(minutes = 60),
+        ),
+        Rule(Target.SECURE_FOLDER, RuleMode.ScheduleOnly, WEEKDAY_DAYTIME_CLOSED, holiday = OPEN_ALL_DAY),
     )
 
     /**

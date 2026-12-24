@@ -127,8 +127,10 @@ object EngineCodec {
     // (added v2) is empty for no schedule; otherwise `@<day>~<day>...` with each day
     // `<dow(1..7)>:<win>/<win>` and each win `<startMin>-<endMin>` — no commas/pipes, so it rides
     // safely inside the comma/pipe delimiters. A 7th field (added v5) is `scheduleOnly` as 0|1 — the
-    // target carries closing hours and no cap, so its three cap columns are 0 and unread. Shorter
-    // entries are still accepted: 6 fields = no scheduleOnly column, 5 = no schedule column either.
+    // target carries closing hours and no cap, so its three cap columns are 0 and unread. An 8th
+    // (added v8) is the holiday rule, `<minutes>;<hours>` with hours `*` (any time) or
+    // `<win>/<win>` (empty = closed all day); it is written only when there is one. Shorter entries
+    // are still accepted: 7 = no holiday rule, 6 = no scheduleOnly column, 5 = no schedule either.
     // Any malformed value decodes to null so the store re-seeds from source (strict — a lost config
     // falls back to defaults, not to "no rules"). Since Batch 4 the target set is open, so any
     // non-blank key names a real target — a stored `pkg:` entry is a user-added app, not an unknown.
@@ -140,7 +142,8 @@ object EngineCodec {
         val targets = settings.targets.entries.mapNotNull { (target, s) ->
             if (!Target.isEncodableKey(target.key)) return@mapNotNull null
             "${target.key},${if (s.enabled) 1 else 0},${s.weekdayMinutes},${s.weekendMinutes}," +
-                "${s.exceptionMaxMinutes},${encodeSchedule(s.schedule)},${if (s.scheduleOnly) 1 else 0}"
+                "${s.exceptionMaxMinutes},${encodeSchedule(s.schedule)},${if (s.scheduleOnly) 1 else 0}" +
+                s.holiday?.let { ",${encodeHoliday(it)}" }.orEmpty()
         }
         return (listOf(head) + targets).joinToString("|")
     }
@@ -154,7 +157,7 @@ object EngineCodec {
         val targets = mutableMapOf<Target, TargetSettings>()
         for (i in 3 until parts.size) {
             val f = parts[i].split(',')
-            if (f.size !in 5..7) return null
+            if (f.size !in 5..8) return null
             val target = targetForKey(f[0]) ?: continue           // unknown key: skip, don't fail
             val enabled = when (f[1]) { "1" -> true; "0" -> false; else -> return null }
             val wd = f[2].toIntOrNull() ?: return null
@@ -175,7 +178,8 @@ object EngineCodec {
                 "1" -> true
                 else -> return null
             }
-            targets[target] = TargetSettings(enabled, wd, we, max, schedule, scheduleOnly)
+            val holiday = f.getOrNull(7)?.let { decodeHoliday(it) ?: return null }
+            targets[target] = TargetSettings(enabled, wd, we, max, schedule, scheduleOnly, holiday)
         }
         return DurableSettings(version, targets, window)
     }
@@ -210,6 +214,26 @@ object EngineCodec {
         }
         Schedule(map)
     }
+
+    private fun encodeHoliday(holiday: HolidayRule): String {
+        val hours = holiday.hours
+            ?.joinToString("/") { "${it.startMinuteOfDay}-${it.endMinuteOfDay}" }
+            ?: "*"
+        return "${holiday.minutes};$hours"
+    }
+
+    private fun decodeHoliday(field: String): HolidayRule? = runCatching {
+        val (minutes, body) = field.split(';').also { require(it.size == 2) }
+        val hours = when (body) {
+            "*" -> null
+            "" -> emptyList()
+            else -> body.split('/').map { win ->
+                val (start, end) = win.split('-').also { require(it.size == 2) }
+                TimeWindow(start.toInt(), end.toInt())
+            }
+        }
+        HolidayRule(minutes.toInt(), hours)
+    }.getOrNull()
 
     // ---- DurableUnlockState (the delayed, single-use change window) ----
     //

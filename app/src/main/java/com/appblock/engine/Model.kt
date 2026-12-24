@@ -110,6 +110,12 @@ sealed interface RuleMode {
 /**
  * A target, how it's limited ([mode]), and optionally *when* it's allowed ([schedule]). A null
  * schedule means no time-of-day restriction (budget-only). Budget and schedule compose: the target is
- * open only if it's inside an allowed window AND under its cap.
+ * open only if it's inside an allowed window AND under its cap. On a built-in holiday a non-null
+ * [holiday] replaces both the cap and the hours.
  */
-data class Rule(val target: Target, val mode: RuleMode, val schedule: Schedule? = null)
+data class Rule(
+    val target: Target,
+    val mode: RuleMode,
+    val schedule: Schedule? = null,
+    val holiday: HolidayRule? = null,
+)

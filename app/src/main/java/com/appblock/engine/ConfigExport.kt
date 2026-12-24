@@ -98,6 +98,18 @@ object ConfigExport {
             }
         }
 
+        entry.holiday?.let { rule ->
+            val cap = if (entry.scheduleOnly) "" else "${duration(rule.minutes)}, "
+            val hours = rule.hours?.let { windows ->
+                if (windows.isEmpty()) {
+                    "closed all day"
+                } else {
+                    windows.joinToString(", ") { "${clock(it.startMinuteOfDay)}–${clock(it.endMinuteOfDay)}" }
+                }
+            } ?: "any time"
+            appendLine("  On holidays: $cap$hours")
+        }
+
         // No ceiling line for a schedule-only target: no exception can lift a schedule, so quoting
         // one would record a price that does not exist.
         if (!entry.scheduleOnly) {

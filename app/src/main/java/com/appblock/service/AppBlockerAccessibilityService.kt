@@ -57,8 +57,8 @@ import com.appblock.engine.ExploreWall
 import com.appblock.engine.InstagramSurface
 import com.appblock.engine.OverlayRepairWatch
 import com.appblock.engine.ReelsTabCover
+import com.appblock.engine.Rule
 import com.appblock.engine.RuleSource
-import com.appblock.engine.Schedule
 import com.appblock.engine.ServiceLiveness
 import com.appblock.engine.SettingsWatch
 import com.appblock.engine.SignalCanary
@@ -380,6 +380,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             AndroidClockIntegrity(this),
             ruleSource,
             exceptionWaitMs = ActiveRules.exceptionWaitMs,
+            calendar = ActiveRules.holidays,
         )
         unlockController = DurableUnlockController(this)
         blocklistStore = ActiveRules.blocklistStore(this)
@@ -1904,13 +1905,17 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                 message = blockMessage(target, decision.reason),
                 key = "t:$target:${decision.reason}",
                 facts = render(
-                    BlockFacts.forTarget(
-                        reason = decision.reason,
-                        schedule = scheduleFor(target),
-                        alwaysBlocked = target in AppTargets.alwaysBlockedTargets,
-                        now = clock.nowLocal(),
-                        exceptionWaitMs = ActiveRules.exceptionWaitMs,
-                    ),
+                    ruleFor(target).let { rule ->
+                        BlockFacts.forTarget(
+                            reason = decision.reason,
+                            schedule = rule?.schedule,
+                            alwaysBlocked = target in AppTargets.alwaysBlockedTargets,
+                            now = clock.nowLocal(),
+                            exceptionWaitMs = ActiveRules.exceptionWaitMs,
+                            holiday = rule?.holiday,
+                            calendar = ActiveRules.holidays,
+                        )
+                    },
                 ),
                 exitBrowserPkg = null,
             )
@@ -2425,9 +2430,9 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         BrowserPolicy.WebBlock.UNREADABLE_ADDRESS -> getString(R.string.block_message_unreadable)
     }
 
-    /** The blocked target's own schedule, for the countdown to its next window. */
-    private fun scheduleFor(target: Target): Schedule? =
-        ruleSource.rules().firstOrNull { it.target == target }?.schedule
+    /** The blocked target's own rule, for the countdown to its next window. */
+    private fun ruleFor(target: Target): Rule? =
+        ruleSource.rules().firstOrNull { it.target == target }
 
     /**
      * Write the four fact-row strings into one overlay's view.

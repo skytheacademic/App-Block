@@ -27,6 +27,8 @@ data class TargetSettings(
      * injected from [AppTargets.alwaysBlockedRules], deliberately out of reach of the settings).
      */
     val scheduleOnly: Boolean = false,
+    /** What replaces the caps and hours on a built-in holiday ([HolidayCalendar]). Null = nothing does. */
+    val holiday: HolidayRule? = null,
 )
 
 /**
@@ -61,7 +63,7 @@ data class DurableSettings(
                         exceptionMaxMinutes = s.exceptionMaxMinutes,
                     )
                 }
-                Rule(target, mode, s.schedule)
+                Rule(target, mode, s.schedule, s.holiday)
             }
         }
 
@@ -96,8 +98,11 @@ data class DurableSettings(
          * 06–13 weekdays, 06–11 weekends), and the leftover Survival Manual test row
          * (`pkg:org.ligi.survivalmanual`) is removed. Every other stored row stays as the phone has it.
          * The weekend change and the removal are loosenings, approved by the owner in chat.)
+         * (v8: 2026-12-24, owner's call — a **patch**: holiday mode. Each built-in with a seed
+         * [HolidayRule] gains it, and each picked app gets "any time, same daily cap"; every other
+         * field and row stays as the phone has it. A loosening on holidays only.)
          */
-        const val RULES_VERSION: Int = 7
+        const val RULES_VERSION: Int = 8
 
         /**
          * Versions whose bump only **adds** built-ins. Crossing only these keeps every stored row as
@@ -122,6 +127,20 @@ data class DurableSettings(
                 val ig = targets[Target.INSTAGRAM_APP]
                 val seedIg = seed.targets[Target.INSTAGRAM_APP]
                 if (ig != null && seedIg != null) targets[Target.INSTAGRAM_APP] = ig.copy(schedule = seedIg.schedule)
+                stored.copy(targets = targets)
+            },
+            8 to { stored, seed ->
+                val targets = LinkedHashMap(stored.targets)
+                for ((target, row) in stored.targets) {
+                    // Built-ins take the seed's rule. An app picked on the phone has no seed row: on
+                    // a holiday it opens at any time, under its normal weekday cap.
+                    val holiday = if (target.userPackage != null) {
+                        HolidayRule(row.weekdayMinutes)
+                    } else {
+                        seed.targets[target]?.holiday ?: continue
+                    }
+                    targets[target] = row.copy(holiday = holiday)
+                }
                 stored.copy(targets = targets)
             },
         )
@@ -191,6 +210,7 @@ data class DurableSettings(
                         weekendMinutes = mode.weekendMinutes,
                         exceptionMaxMinutes = mode.exceptionMaxMinutes,
                         schedule = rule.schedule,
+                        holiday = rule.holiday,
                     )
                     is RuleMode.ScheduleOnly -> rule.target to TargetSettings(
                         enabled = rule.target !in disabled,
@@ -199,6 +219,7 @@ data class DurableSettings(
                         exceptionMaxMinutes = 0,
                         schedule = rule.schedule,
                         scheduleOnly = true,
+                        holiday = rule.holiday,
                     )
                     // Never persisted — see TargetSettings.scheduleOnly.
                     is RuleMode.HardBlock -> null

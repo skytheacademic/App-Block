@@ -1,5 +1,7 @@
 package com.appblock.engine
 
+import java.time.MonthDay
+
 /**
  * The private, gitignored build-time seed: blocked sites and picker-style apps that a fresh install
  * should come up with, so a reinstall no longer means rebuilding the config from memory (requested
@@ -21,7 +23,12 @@ package com.appblock.engine
  * ```
  * site instagram.com
  * app com.reddit.frontpage 20 30 40     # weekday · weekend · exception ceiling, minutes
+ * holiday 03-14                         # a private holiday (MM-DD), e.g. a birthday
  * ```
+ *
+ * `holiday` lines are different from the other two: they are not applied to the stored config but
+ * read on every launch into [HolidayCalendar], and they **loosen** (that date follows the holiday
+ * rules). They live here only to stay out of the public repo; the desk path is the same.
  *
  * `app` lines name a package the picker could have offered: built-ins and the permanently blocked
  * packages are refused ([AppTargets.unofferablePackages]), because a seeded row for one of them would
@@ -44,6 +51,8 @@ object SeedFile {
         val apps: Map<Target, TargetSettings>,
         /** One message per rejected line (`line N: …`). Empty for a clean file. */
         val errors: List<String>,
+        /** Private holiday dates, added to the built-in ones. */
+        val holidays: Set<MonthDay> = emptySet(),
     ) {
         companion object {
             val EMPTY = Seed(emptyList(), emptyMap(), emptyList())
@@ -60,6 +69,7 @@ object SeedFile {
         val sites = LinkedHashSet<String>()
         val apps = LinkedHashMap<Target, TargetSettings>()
         val errors = mutableListOf<String>()
+        val holidays = LinkedHashSet<MonthDay>()
 
         text.lines().forEachIndexed { index, raw ->
             val line = raw.substringBefore('#').trim()
@@ -96,10 +106,16 @@ object SeedFile {
                         exceptionMaxMinutes = minutes[2]!!,
                     )
                 }
-                else -> fail("unknown entry `${words[0]}` (expected `site` or `app`)")
+                "holiday" -> {
+                    if (words.size != 2) return@forEachIndexed fail("expected `holiday <MM-DD>`")
+                    val date = runCatching { MonthDay.parse("--${words[1]}") }.getOrNull()
+                        ?: return@forEachIndexed fail("not a date (MM-DD)")
+                    if (!holidays.add(date)) fail("duplicate holiday ${words[1]}")
+                }
+                else -> fail("unknown entry `${words[0]}` (expected `site`, `app` or `holiday`)")
             }
         }
-        return Seed(sites.toList(), apps, errors)
+        return Seed(sites.toList(), apps, errors, holidays)
     }
 
     private const val MINUTES_PER_DAY = 1440

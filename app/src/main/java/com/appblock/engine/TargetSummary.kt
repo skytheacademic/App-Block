@@ -95,13 +95,32 @@ object TargetSummaries {
      * Today's usage against today's cap. Stored usage from an earlier logical day counts as zero —
      * the engine resets at the 4am boundary, and a stale row must never read as time already spent.
      */
-    fun todayUsage(settings: TargetSettings, usage: BudgetUsage?, today: LocalDate): TodayUsage {
-        val cap = when (DayBoundary.dayType(today)) {
-            DayType.WEEKDAY -> settings.weekdayMinutes
-            DayType.WEEKEND -> settings.weekendMinutes
-        }
+    fun todayUsage(
+        settings: TargetSettings,
+        usage: BudgetUsage?,
+        today: LocalDate,
+        calendar: HolidayCalendar = HolidayCalendar(),
+    ): TodayUsage {
+        val cap = capOn(settings, today, calendar)
         val used = if (usage != null && usage.dayKey == today) (usage.secondsUsed / 60).toInt() else 0
         return TodayUsage(minutesUsed = used, capMinutes = cap)
+    }
+
+    /** The cap [settings] carries on logical day [day]: the holiday's, else weekday/weekend. */
+    fun capOn(settings: TargetSettings, day: LocalDate, calendar: HolidayCalendar): Int =
+        PolicyEngine.holidayOn(settings.holiday, day, calendar)?.minutes
+            ?: when (DayBoundary.dayType(day)) {
+                DayType.WEEKDAY -> settings.weekdayMinutes
+                DayType.WEEKEND -> settings.weekendMinutes
+            }
+
+    /**
+     * The week-shaped schedule that describes [day]'s hours — the holiday's on a holiday (the same
+     * windows on every weekday, so a caller indexing by weekday still reads them), else the weekly one.
+     */
+    fun scheduleOn(settings: TargetSettings, day: LocalDate, calendar: HolidayCalendar): Schedule? {
+        val holiday = PolicyEngine.holidayOn(settings.holiday, day, calendar) ?: return settings.schedule
+        return holiday.hours?.let { windows -> Schedule(ALL_DAYS.associateWith { windows }) }
     }
 }
 

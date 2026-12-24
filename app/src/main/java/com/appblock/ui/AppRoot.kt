@@ -93,6 +93,7 @@ fun AppRoot(
             integrity,
             ActiveRules.ruleSource(context),
             exceptionWaitMs = ActiveRules.exceptionWaitMs,
+            calendar = ActiveRules.holidays,
         )
     }
 
@@ -256,6 +257,7 @@ fun AppRoot(
                 statuses = statusesByTarget,
                 now = now,
                 lockLine = lockLine,
+                calendar = ActiveRules.holidays,
                 onEdit = { editing = it },
                 onAdd = { pickingApp = true },
                 onOpenLock = { tab = AppTab.LOCK },
@@ -403,6 +405,7 @@ fun AppRoot(
                 onWeekend = { v -> rules.update(target) { it.copy(weekendMinutes = v) } },
                 onCeiling = { v -> rules.update(target) { it.copy(exceptionMaxMinutes = v) } },
                 onSchedule = { schedule -> rules.setSchedule(target, schedule) },
+                onHoliday = { holiday -> rules.update(target) { it.copy(holiday = holiday) } },
                 // Built-ins can only be switched off (itself a gated loosening); an app you added
                 // can be dropped entirely — which the gate reads as a loosening all the same.
                 onRemove = if (target.userPackage != null) {
@@ -507,6 +510,7 @@ private fun TodayTab(
         usageSecondsFor = usageSecondsFor,
         today = logicalDay,
         todayDayOfWeek = logicalDay.dayOfWeek,
+        calendar = ActiveRules.holidays,
     )
     val exception = statuses.firstNotNullOfOrNull { status ->
         when (val state = status.exception) {
@@ -534,6 +538,7 @@ private fun TodayTab(
     TodayScreen(
         now = now,
         logicalDay = logicalDay,
+        isHoliday = ActiveRules.holidays.isHoliday(logicalDay),
         rows = rows,
         remainingSeconds = statuses.sumOf { it.remainingSeconds },
         usedMinutes = (statuses.sumOf { it.usedSeconds } / 60L).toInt(),
@@ -546,6 +551,7 @@ private fun TodayTab(
             today = logicalDay,
             historyFor = historyFor,
             todaySecondsFor = usageSecondsFor,
+            calendar = ActiveRules.holidays,
         ),
         onCancelException = { exception?.let { onCancelException(it.target) } },
         onRequestMoreTime = onRequestMoreTime,

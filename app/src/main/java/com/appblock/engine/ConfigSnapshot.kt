@@ -78,6 +78,22 @@ object ConfigSnapshot {
             appendLine("target $k caps weekday=${s.weekdayMinutes} weekend=${s.weekendMinutes} exceptionMax=${s.exceptionMaxMinutes}")
         }
         scheduleLines(s.schedule).forEach { appendLine("target $k $it") }
+        s.holiday?.let { appendLine("target $k ${holidayLine(s)}") }
+    }
+
+    /** `holiday minutes=60 hours=any-time` (no minutes for schedule-only), or `holiday none`. */
+    fun holidayLine(s: TargetSettings): String {
+        val rule = s.holiday ?: return "holiday none"
+        val minutes = if (s.scheduleOnly) "" else "minutes=${rule.minutes} "
+        val hours = rule.hours?.let { windows ->
+            if (windows.isEmpty()) {
+                "closed"
+            } else {
+                windows.sortedBy { it.startMinuteOfDay }
+                    .joinToString(",") { "${clock(it.startMinuteOfDay)}-${clock(it.endMinuteOfDay)}" }
+            }
+        } ?: "any-time"
+        return "holiday ${minutes}hours=$hours"
     }
 
     private fun mode(s: TargetSettings): String = if (s.scheduleOnly) "schedule-only" else "daily-budget"
